@@ -19,6 +19,7 @@ import {
     ServiceMessageFilter,
 } from './handlers';
 import { handleToolkit } from './toolkit';
+import { handleTikTok } from './tiktok';
 
 // 消息处理中间件
 const SHARE_HANDLER: UpdateHandler[] = [
@@ -29,6 +30,7 @@ const SHARE_HANDLER: UpdateHandler[] = [
     // 检查环境是否准备好: DATABASE
     new EnvChecker(),
     { handle: handleIpaLibrary },
+    { handle: handleTikTok },
     {
         async handle({ message }) {
             const text = (message?.text ?? message?.caption ?? '').trimStart();
