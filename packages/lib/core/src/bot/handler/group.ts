@@ -1,5 +1,5 @@
 import type * as Telegram from 'telegram-bot-api-types';
-import type { WorkerContext } from '../context';
+import { isBareOwnerGroupCommand, type WorkerContext } from '../context';
 import type { MessageHandler } from './types';
 import { createTelegramBotAPI } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat } from '../auth';
@@ -50,7 +50,7 @@ function checkMention(
 export class GroupMention implements MessageHandler {
     handle = async (message: Telegram.Message, context: WorkerContext): Promise<Response | null> => {
         // 非群组消息不作判断，交给下一个中间件处理
-        if (!isGroupChat(message.chat.type)) {
+        if (!isGroupChat(message.chat.type) || isBareOwnerGroupCommand(message)) {
             return null;
         }
 

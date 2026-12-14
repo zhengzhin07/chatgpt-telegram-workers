@@ -39,7 +39,7 @@ function page(overrides: Record<string, unknown> = {}, downloadAddr = CDN) {
     );
 }
 
-function fixture(web: (url: string) => Response) {
+function fixture(web: (url: string) => Response, videoAccepted = true) {
     ENV.merge({
         TELEGRAM_TOKEN: TOKEN,
         ADMIN_ID: OWNER,
@@ -56,13 +56,17 @@ function fixture(web: (url: string) => Response) {
     const telegram: { method: string; body: FormData | Record<string, unknown> }[] = [];
     vi.stubGlobal('fetch', async (url: string, opts: RequestInit) => {
         if (url.startsWith('https://api.telegram.org/')) {
+            const method = url.split('/').at(-1)!;
             telegram.push({
-                method: url.split('/').at(-1)!,
+                method,
                 body:
                     opts.body instanceof FormData
                         ? opts.body
                         : (JSON.parse(String(opts.body)) as Record<string, unknown>),
             });
+            if (method === 'sendVideo' && !videoAccepted) {
+                return Response.json({ ok: false }, { status: 400 });
+            }
             return Response.json({ ok: true, result: { message_id: 50 } });
         }
         requests.push(url);
@@ -164,6 +168,7 @@ it('sends attribution without downloading a playback URL if the creator has no p
     const bot = fixture(() => page({}, ''));
     await bot.send(PAGE);
     expect(bot.requests).toEqual([PAGE]);
+    expect(bot.telegram.map(call => call.method)).toEqual(['sendMessage']);
     expect(bot.telegram[0]).toMatchObject({ method: 'sendMessage', body: { text: expect.stringContaining(PAGE) } });
     expect(bot.telegram[0].body).toMatchObject({ text: expect.stringContaining('Tác giả thử · @creator') });
 });
@@ -190,7 +195,7 @@ it('posts the watermarked video when the public TikTok download is denied by its
     });
     await bot.send(PAGE);
     expect(bot.requests).toEqual([PAGE, CDN, BACKUP, BACKUP_CDN, BACKUP_MEDIA]);
-    expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo']);
+    expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo', 'deleteMessage']);
     expect(String((bot.telegram[0].body as FormData).get('caption'))).toContain(PAGE);
 });
 
@@ -204,10 +209,29 @@ it('posts a watermarked video from a short link when TikTok allows reposting but
             headers: { 'Content-Type': 'video/mp4' },
         });
     });
-    await bot.send(SHORT);
+    await bot.send(SHORT, OWNER, { message_thread_id: undefined });
     expect(bot.requests).toEqual([SHORT, PAGE, BACKUP, BACKUP_CDN]);
-    expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo']);
-    expect(String((bot.telegram[0].body as FormData).get('caption'))).toContain(PAGE);
+    expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo', 'deleteMessage']);
+    const form = bot.telegram[0].body as FormData;
+    expect(String(form.get('caption'))).toContain(PAGE);
+    expect(form.get('reply_parameters')).toBeNull();
+    expect(form.get('message_thread_id')).toBeNull();
+    expect(bot.telegram[1].body).toEqual({ chat_id: GROUP.id, message_id: 14 });
+});
+
+it('keeps the original TikTok link when Telegram rejects the video upload', async () => {
+    const bot = fixture(
+        url =>
+            url === PAGE
+                ? page()
+                : new Response(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), {
+                      headers: { 'Content-Type': 'video/mp4' },
+                  }),
+        false,
+    );
+    await bot.send(PAGE);
+    expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo', 'sendMessage']);
+    expect(bot.telegram.at(-1)?.body).toMatchObject({ reply_parameters: { message_id: 14 } });
 });
 
 it('does not send another video when the backup provider returns a different video ID', async () => {

@@ -1,6 +1,7 @@
 import type * as Telegram from 'telegram-bot-api-types';
 import { ENV } from '@chatgpt-telegram-workers/config';
 import { createTelegramBotAPI, MessageSender, type TelegramBotAPI } from '@chatgpt-telegram-workers/telegram';
+import { isOwnerGroupMessage } from './auth';
 import type { GroupMemberDirectory } from './group-member-directory';
 
 export type WaitUntil = (task: Promise<unknown>) => void;
@@ -16,6 +17,12 @@ export interface BotUpdateServices {
     groupMemberDirectory?: GroupMemberDirectory;
 }
 const GROUP_MESSAGE_LIFETIME_MS = 15_000;
+const OWNER_COMMAND = /^\/[a-z0-9_]{1,32}(?:@([a-z0-9_]{1,32}))?(?=\s|$)/i;
+
+export function isBareOwnerGroupCommand(message: Telegram.Message): boolean {
+    const command = OWNER_COMMAND.exec(message.text?.trimStart() ?? '');
+    return isOwnerGroupMessage(message) && !!command && !command[1];
+}
 
 async function deleteGroupReply(api: TelegramBotAPI, chatId: number, messageId: number, delay: number): Promise<void> {
     await new Promise(resolve => setTimeout(resolve, delay));
@@ -96,6 +103,7 @@ export class WorkerContext {
         api = createTelegramBotAPI(SHARE_CONTEXT.botToken),
         private readonly createGroupReplyApi?: (delay: number) => TelegramBotAPI,
         readonly groupMemberDirectory?: GroupMemberDirectory,
+        private readonly deleteOwnerInput?: () => Promise<boolean>,
     ) {
         this.SHARE_CONTEXT = SHARE_CONTEXT;
         this.api = api;
@@ -112,27 +120,72 @@ export class WorkerContext {
         if (context.chatType !== 'group' && context.chatType !== 'supergroup') {
             return new WorkerContext(SHARE_CONTEXT);
         }
-        if (!waitUntil) {
-            return new WorkerContext(SHARE_CONTEXT, undefined, undefined, services?.groupMemberDirectory);
-        }
         const apiDomain = ENV.CONFIG.settings.telegramApiDomain;
         const scheduleDeletion = services?.scheduleGroupReplyDeletion;
+        const ownerMessage = isOwnerGroupMessage(update.message) ? update.message : undefined;
+        const command = OWNER_COMMAND.exec(ownerMessage?.text?.trimStart() ?? '');
+        const directApi = createTelegramBotAPI(token, apiDomain);
+        let deleted: Promise<boolean> | undefined;
+        const deleteOwnerInput =
+            ownerMessage &&
+            (() =>
+                (deleted ??= (async () => {
+                    try {
+                        const result = await directApi.deleteMessage({
+                            chat_id: ownerMessage.chat.id,
+                            message_id: ownerMessage.message_id,
+                        });
+                        return result.ok && ((await result.json()) as { ok?: boolean }).ok === true;
+                    } catch {
+                        return false;
+                    }
+                })()));
+        const beforeReply: Parameters<typeof createTelegramBotAPI>[3] =
+            ownerMessage && command && deleteOwnerInput
+                ? async destination => {
+                      if (destination.chat_id !== ownerMessage.chat.id) return;
+                      const addressedBot = command[1]?.toLowerCase();
+                      if (addressedBot && !SHARE_CONTEXT.botName) {
+                          SHARE_CONTEXT.botName =
+                              (await directApi.getMeWithReturns().catch(() => null))?.result?.username ?? null;
+                      }
+                      if (
+                          (addressedBot && addressedBot !== SHARE_CONTEXT.botName?.toLowerCase()) ||
+                          !(await deleteOwnerInput())
+                      )
+                          return;
+                      const reply = destination.reply_parameters;
+                      if (
+                          reply?.message_id === ownerMessage.message_id &&
+                          (reply.chat_id === undefined || reply.chat_id === ownerMessage.chat.id)
+                      ) {
+                          delete destination.reply_parameters;
+                      }
+                      destination.message_thread_id ??= ownerMessage.message_thread_id;
+                  }
+                : undefined;
         const createApi = (delay: number): TelegramBotAPI => {
-            const api = createTelegramBotAPI(token, apiDomain, (chatId, messageId) => {
-                if (chatId !== context.chatID) {
-                    return;
-                }
-                const task =
-                    delay > GROUP_MESSAGE_LIFETIME_MS && scheduleDeletion
-                        ? scheduleDeletion({
-                              chatId,
-                              messageId,
-                              apiDomain: api.baseURL,
-                              deleteAt: Date.now() + delay,
-                          }).catch(() => console.warn('Unable to schedule Telegram group reply deletion'))
-                        : deleteGroupReply(api, chatId, messageId, delay);
-                waitUntil(task);
-            });
+            const api = createTelegramBotAPI(
+                token,
+                apiDomain,
+                waitUntil &&
+                    ((chatId, messageId) => {
+                        if (chatId !== context.chatID) {
+                            return;
+                        }
+                        const task =
+                            delay > GROUP_MESSAGE_LIFETIME_MS && scheduleDeletion
+                                ? scheduleDeletion({
+                                      chatId,
+                                      messageId,
+                                      apiDomain: api.baseURL,
+                                      deleteAt: Date.now() + delay,
+                                  }).catch(() => console.warn('Unable to schedule Telegram group reply deletion'))
+                                : deleteGroupReply(api, chatId, messageId, delay);
+                        waitUntil(task);
+                    }),
+                beforeReply,
+            );
             return api;
         };
         return new WorkerContext(
@@ -140,7 +193,12 @@ export class WorkerContext {
             createApi(GROUP_MESSAGE_LIFETIME_MS),
             createApi,
             services?.groupMemberDirectory,
+            deleteOwnerInput,
         );
+    }
+
+    async removeOwnerGroupInput(): Promise<void> {
+        await this.deleteOwnerInput?.();
     }
 
     apiWithGroupReplyLifetime(delay: number): TelegramBotAPI {

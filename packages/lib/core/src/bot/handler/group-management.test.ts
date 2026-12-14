@@ -13,7 +13,7 @@ const LIMITED_ADMIN = 102;
 const MEMBER = 103;
 const OTHER_ADMIN = 104;
 
-function fixture() {
+function fixture(canDelete = true) {
     const records = new Map<string, string>([
         ['config:global', JSON.stringify({ settings: { language: 'zh-cn', systemInitMessage: null } })],
     ]);
@@ -62,8 +62,14 @@ function fixture() {
         'fetch',
         vi.fn(async (url: string, init: RequestInit) => {
             const method = url.split('/').at(-1) || '';
-            const payload = JSON.parse(String(init.body)) as Record<string, unknown>;
+            const payload = (init.body ? JSON.parse(String(init.body)) : {}) as Record<string, unknown>;
             calls.push({ method, payload });
+            if (method === 'getMe') {
+                return Response.json({ ok: true, result: { username: 'group_test_bot' } });
+            }
+            if (method === 'deleteMessage' && !canDelete) {
+                return Response.json({ ok: false }, { status: 403 });
+            }
             if (method === 'getChatMember') {
                 const user = Number(payload.user_id);
                 const admin = user === ADMIN || user === LIMITED_ADMIN || user === OTHER_ADMIN;
@@ -126,6 +132,32 @@ function fixture() {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('removes the owner’s command before sending a standalone reply in the same topic', async () => {
+    const bot = fixture();
+    bot.records.set('config:global', JSON.stringify({ settings: { allowAllUsers: true } }));
+    await bot.send('/noiquy', ADMIN, { message_thread_id: 12 });
+    expect(bot.calls.map(call => call.method)).toEqual(['deleteMessage', 'sendMessage']);
+    expect(bot.calls[0].payload).toEqual({ chat_id: GROUP, message_id: 1 });
+    expect(bot.calls[1].payload).toMatchObject({ chat_id: GROUP, message_thread_id: 12 });
+    expect(bot.calls[1].payload).not.toHaveProperty('reply_parameters');
+    await bot.send('/noiquy', MEMBER);
+    expect(bot.calls.at(-1)?.payload).toMatchObject({ reply_parameters: { message_id: 2 } });
+    await bot.send('/noiquy@other_bot', ADMIN);
+    await bot.send('/khongbietlenh', ADMIN);
+    await bot.send('Tin nhắn thường', ADMIN);
+    expect(bot.calls.filter(call => call.method === 'deleteMessage')).toHaveLength(1);
+    await bot.send('/new', ADMIN);
+    expect(bot.calls.slice(-2).map(call => call.method)).toEqual(['deleteMessage', 'sendMessage']);
+    expect(bot.reply()).toContain('cuộc trò chuyện mới');
+});
+
+it('replies normally when Telegram does not let the bot remove the owner’s command', async () => {
+    const bot = fixture(false);
+    await bot.send('/noiquy@group_test_bot', ADMIN);
+    expect(bot.calls.slice(-2).map(call => call.method)).toEqual(['deleteMessage', 'sendMessage']);
+    expect(bot.calls.at(-1)?.payload).toMatchObject({ reply_parameters: { message_id: 1 } });
+});
 
 it('greets new members and then posts the supplied Share đồ chùa rules in the same chat', async () => {
     const bot = fixture();
@@ -262,12 +294,13 @@ it('deletes messages containing terms a group admin has blocked and keeps a mode
     expect(bot.reply()).toContain('cần quyền xóa');
     await bot.send('/khoatu quảng cáo', ADMIN);
     expect(bot.reply()).toContain('vào từ cấm');
+    const beforeFilter = bot.calls.filter(call => call.method === 'deleteMessage').length;
     await bot.send('Đây là QUẢNG CÁO.');
-    expect(bot.calls.some(call => call.method === 'deleteMessage')).toBe(true);
+    expect(bot.calls.filter(call => call.method === 'deleteMessage')).toHaveLength(beforeFilter + 1);
     await bot.send('', MEMBER, { caption: 'Tiếp tục quảng cáo ở chú thích.' });
-    expect(bot.calls.filter(call => call.method === 'deleteMessage')).toHaveLength(2);
+    expect(bot.calls.filter(call => call.method === 'deleteMessage')).toHaveLength(beforeFilter + 2);
     await bot.send('Bài của quản trị viên có từ quảng cáo.', ADMIN);
-    expect(bot.calls.filter(call => call.method === 'deleteMessage')).toHaveLength(2);
+    expect(bot.calls.filter(call => call.method === 'deleteMessage')).toHaveLength(beforeFilter + 2);
     await bot.send('/nhatky', ADMIN);
     expect(bot.reply()).toContain('Lọc từ khóa');
     await bot.send('/mokoatu quảng cáo', ADMIN);
@@ -298,13 +331,15 @@ it('runs individual member and message actions only with the corresponding Teleg
         user_id: MEMBER,
         only_if_banned: false,
     });
+    const beforeDelete = bot.calls.length;
     await bot.send('/xoa', MEMBER, { reply_to_message });
-    expect(bot.calls.some(call => call.method === 'deleteMessage')).toBe(false);
+    expect(bot.calls.slice(beforeDelete).some(call => call.method === 'deleteMessage')).toBe(false);
     await bot.send('/xoa', ADMIN, { reply_to_message });
-    expect(bot.calls.find(call => call.method === 'deleteMessage')?.payload).toEqual({
+    expect(bot.calls.slice(beforeDelete).find(call => call.method === 'deleteMessage')?.payload).toEqual({
         chat_id: GROUP,
         message_id: reply_to_message.message_id,
     });
+    expect(bot.calls.slice(-3).map(call => call.method)).toEqual(['deleteMessage', 'deleteMessage', 'sendMessage']);
 });
 
 it('copies a video only after an admin explicitly replies and keeps it in the same topic', async () => {

@@ -1,3 +1,4 @@
+import type * as Telegram from 'telegram-bot-api-types';
 import { ENV } from '@chatgpt-telegram-workers/config';
 
 export const TELEGRAM_AUTH_CHECKER = {
@@ -21,4 +22,14 @@ export const TELEGRAM_AUTH_CHECKER = {
 
 export function isGroupChat(type: string): boolean {
     return type === 'group' || type === 'supergroup';
+}
+
+export function isOwnerGroupMessage(message?: Telegram.Message): message is Telegram.Message {
+    return (
+        !!message?.from &&
+        !message.from.is_bot &&
+        !message.sender_chat &&
+        isGroupChat(message.chat.type) &&
+        String(message.from.id) === ENV.ADMIN_ID
+    );
 }

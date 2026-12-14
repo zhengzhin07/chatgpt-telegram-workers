@@ -257,6 +257,7 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
         return null;
     }
     const text = message.text ?? message.caption ?? '';
+    const replaceLink = isGroupChat(message.chat.type) && /^https:\/\/\S+$/i.test(message.text?.trim() ?? '');
     const urls = text.match(/https:\/\/[^\s<>]+/gi) ?? [];
     const entry = urls
         .map(value => URL.parse(value.replace(/[)\],.!?]+$/, '')))
@@ -308,9 +309,26 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
     const api = context.apiWithGroupReplyLifetime(GROUP_REPLY_LIFETIME_MS);
     if (video) {
         const result = await api
-            .sendVideo({ ...destination, video, caption, supports_streaming: true })
+            .sendVideo({
+                ...destination,
+                reply_parameters: replaceLink ? undefined : destination.reply_parameters,
+                video,
+                caption,
+                supports_streaming: true,
+            })
             .catch(() => null);
         if (result?.ok) {
+            if (
+                replaceLink &&
+                (
+                    (await result
+                        .clone()
+                        .json()
+                        .catch(() => null)) as { ok?: boolean } | null
+                )?.ok
+            ) {
+                await context.removeOwnerGroupInput();
+            }
             return result;
         }
         reason = 'Telegram chưa nhận được video. Bạn mở link gốc bên dưới để xem nhé.';

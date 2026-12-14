@@ -2,7 +2,7 @@ import type * as Telegram from 'telegram-bot-api-types';
 import type { WorkerContext } from '../context';
 import { ENV } from '@chatgpt-telegram-workers/config';
 import type { MessageSender, TelegramBotAPI } from '@chatgpt-telegram-workers/telegram';
-import { isGroupChat } from '../auth';
+import { isGroupChat, isOwnerGroupMessage } from '../auth';
 import { groupMemberProfile, normalizeMemberName, type GroupMemberDirectory } from '../group-member-directory';
 import { SHARE_DO_CHUA_ID, SHARE_DO_CHUA_RULES } from './share-do-chua-rules';
 
@@ -299,7 +299,7 @@ async function runMessageAction(
             return sender.sendPlainText('Telegram chưa xóa được tin nhắn. Hãy kiểm tra quyền Xóa tin nhắn của bot.');
         }
         await logModeration(prefix, command, target.message_id, message);
-        return result;
+        return isOwnerGroupMessage(message) ? sender.sendPlainText('🧹 Mình dọn tin nhắn đó rồi nha~') : result;
     }
     if (target.has_protected_content) {
         return sender.sendPlainText('Tin nhắn này có chế độ bảo vệ nội dung.');

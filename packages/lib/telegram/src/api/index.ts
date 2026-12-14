@@ -2,6 +2,8 @@ import type * as Telegram from 'telegram-bot-api-types';
 import { DEFAULT_API_DOMAIN, getTelegramConfig } from '../transport';
 
 type MessageSent = (chatId: number, messageId: number) => void;
+type MessageDestination = Pick<Telegram.SendMessageParams, 'chat_id' | 'message_thread_id' | 'reply_parameters'>;
+type BeforeMessageSent = (destination: MessageDestination) => Promise<void>;
 
 class APIClientBase {
     readonly token: string;
@@ -11,6 +13,7 @@ class APIClientBase {
         token: string,
         baseURL?: string,
         private readonly onMessageSent?: MessageSent,
+        private readonly beforeMessageSent?: BeforeMessageSent,
     ) {
         this.token = token;
         const domain = baseURL || getTelegramConfig().apiDomain || DEFAULT_API_DOMAIN;
@@ -37,6 +40,9 @@ class APIClientBase {
         const formData = new FormData();
         for (const key in params) {
             const value = params[key];
+            if (value === undefined) {
+                continue;
+            }
             if (value instanceof File) {
                 formData.append(key, value, value.name);
             } else if (value instanceof Blob) {
@@ -54,17 +60,21 @@ class APIClientBase {
     }
 
     async request<T>(method: Telegram.BotMethod, params: T): Promise<Response> {
-        const multipart = Object.values(params ?? {}).some(value => value instanceof Blob);
-        const response = await (multipart ? this.formDataRequest(method, params) : this.jsonRequest(method, params));
         const chatId = (params as { chat_id?: number } | undefined)?.chat_id;
-        if (
-            this.onMessageSent &&
-            response.ok &&
+        const sendsMessage =
             typeof chatId === 'number' &&
             ((method.startsWith('send') && method !== 'sendChatAction') ||
                 method.startsWith('copyMessage') ||
-                method.startsWith('forwardMessage'))
-        ) {
+                method.startsWith('forwardMessage'));
+        let payload = params;
+        if (sendsMessage && this.beforeMessageSent) {
+            const destination = { ...params } as T & MessageDestination;
+            await this.beforeMessageSent(destination);
+            payload = destination;
+        }
+        const multipart = Object.values(payload ?? {}).some(value => value instanceof Blob);
+        const response = await (multipart ? this.formDataRequest(method, payload) : this.jsonRequest(method, payload));
+        if (this.onMessageSent && response.ok && sendsMessage) {
             const receipt = (await response
                 .clone()
                 .json()
@@ -92,8 +102,13 @@ class APIClientBase {
 
 export type TelegramBotAPI = APIClientBase & Telegram.AllBotMethods;
 
-export function createTelegramBotAPI(token: string, baseURL?: string, onMessageSent?: MessageSent): TelegramBotAPI {
-    const client = new APIClientBase(token, baseURL, onMessageSent);
+export function createTelegramBotAPI(
+    token: string,
+    baseURL?: string,
+    onMessageSent?: MessageSent,
+    beforeMessageSent?: BeforeMessageSent,
+): TelegramBotAPI {
+    const client = new APIClientBase(token, baseURL, onMessageSent, beforeMessageSent);
     return new Proxy(client, {
         get(target, prop, receiver) {
             if (prop in target) {
