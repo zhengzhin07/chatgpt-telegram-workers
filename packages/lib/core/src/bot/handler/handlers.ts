@@ -122,7 +122,7 @@ export class AccessFilter implements UpdateHandler {
                 return null;
             }
             if (/^\/start(?:\s|$)/.test(messageText)) {
-                return sender.sendPlainText(privateStartMessage('Chào bạn!'));
+                return sender.sendRawMessage({ chat_id: chatID, ...privateStartMessage('Chào bạn!') });
             }
             return sender.sendPlainText(text);
         }

@@ -2,6 +2,7 @@ import type * as Telegram from 'telegram-bot-api-types';
 import type { WorkerContext } from './context';
 import { ENV } from '@chatgpt-telegram-workers/config';
 import { MessageSender } from '@chatgpt-telegram-workers/telegram';
+import { IPA_LIBRARY_KEYBOARD } from './ipa-library';
 
 const PRODUCT_PREFIX = 'shop:product:';
 const PRODUCT_CODE = /^[a-z0-9][a-z0-9_-]{0,23}$/;
@@ -17,9 +18,11 @@ interface Product {
 export const SHOP_HELP = '/sanpham — Xem sản phẩm và giá\n/dat <mã> — Gửi yêu cầu mua';
 export const SHOP_ADMIN_HELP = '/themsp <mã> | <tên> | <giá> — Thêm hoặc sửa sản phẩm\n/ansp <mã> — Ẩn sản phẩm';
 
-export function privateStartMessage(fallback: string): string {
+export function privateStartMessage(fallback: string): Pick<Telegram.SendMessageParams, 'text' | 'reply_markup'> {
     const greeting = ENV.CONFIG.settings.startMessage.trim() || fallback;
-    return ENV.DATABASE.list ? `${greeting}\n\n${SHOP_HELP}` : greeting;
+    return ENV.DATABASE.list
+        ? { text: `${greeting}\n\n${SHOP_HELP}`, reply_markup: IPA_LIBRARY_KEYBOARD }
+        : { text: greeting };
 }
 
 function commandName(text: string): string {

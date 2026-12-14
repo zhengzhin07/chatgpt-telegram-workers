@@ -1,0 +1,118 @@
+import type { KVNamespaceBinding } from '@chatgpt-telegram-workers/config';
+import type * as Telegram from 'telegram-bot-api-types';
+import { ENV } from '@chatgpt-telegram-workers/config';
+import { afterEach, expect, it, vi } from 'vitest';
+import { handleUpdate } from './index';
+
+const TOKEN = '123:TEST';
+const ADMIN = 1001;
+const VISITOR = 1002;
+
+function setup() {
+    const entries = new Map<string, { value: string; metadata?: unknown }>();
+    const database: KVNamespaceBinding = {
+        async get(key) {
+            return entries.get(key)?.value ?? null;
+        },
+        async put(key, value, options) {
+            entries.set(key, { value, metadata: options?.metadata });
+        },
+        async delete(key) {
+            entries.delete(key);
+        },
+        async list({ prefix, cursor }) {
+            const start = Number(cursor || 0);
+            const keys = [...entries].filter(([key]) => key.startsWith(prefix));
+            // Small pages exercise the Workers KV cursor without a large catalogue.
+            const page = keys.slice(start, start + 3).map(([name, entry]) => ({ name, metadata: entry.metadata }));
+            return start + page.length === keys.length
+                ? { keys: page, list_complete: true }
+                : { keys: page, list_complete: false, cursor: String(start + page.length) };
+        },
+    };
+    ENV.merge({ TELEGRAM_TOKEN: TOKEN, ADMIN_ID: ADMIN, DATABASE: database });
+    const calls: { method: string; params: Telegram.SendMessageParams & { document?: string } }[] = [];
+    vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string, request: RequestInit) => {
+            calls.push({ method: url.split('/').at(-1) || '', params: JSON.parse(String(request.body)) });
+            return Response.json({ ok: true, result: { message_id: 1 } });
+        }),
+    );
+    let nextId = 1;
+    const chat = (id: number): Telegram.Chat => ({ id, type: 'private', first_name: 'Người dùng' });
+    const user = (id: number): Telegram.User => ({ id, is_bot: false, first_name: 'Người dùng' });
+    return {
+        entries,
+        last: () => calls.at(-1),
+        async send(from: number, payload: Partial<Telegram.Message>) {
+            const message_id = nextId++;
+            await ENV.loadConfig(true);
+            return handleUpdate(TOKEN, {
+                update_id: message_id,
+                message: { message_id, date: 1700000000, chat: chat(from), from: user(from), ...payload },
+            });
+        },
+        async tap(data: string, from = VISITOR) {
+            const update_id = nextId++;
+            return handleUpdate(TOKEN, {
+                update_id,
+                callback_query: {
+                    id: String(update_id),
+                    from: user(from),
+                    chat_instance: 'private-test',
+                    data,
+                    message: { message_id: 5, date: 1700000000, chat: chat(from) },
+                },
+            });
+        },
+    };
+}
+
+function file(index: number): Telegram.Document {
+    return { file_id: `file-${index}`, file_unique_id: `unique-${index}`, file_name: `App ${index}.ipa` };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('shows the Start button publicly and lists and sends IPA files uploaded by the administrator', async () => {
+    const bot = setup();
+    const libraryKeys = () => [...bot.entries.keys()].filter(key => key.startsWith('ipa:library:'));
+    for (const user of [ADMIN, VISITOR]) {
+        await bot.send(user, { text: '/start' });
+        expect(bot.last()?.params.reply_markup).toMatchObject({
+            inline_keyboard: [[{ text: 'Lấy File IPA', callback_data: 'ipa:open' }]],
+        });
+    }
+    await bot.tap('ipa:open');
+    expect(bot.last()?.params.text).toContain('Chưa có file IPA');
+    await bot.send(VISITOR, { document: file(99) });
+    expect(libraryKeys()).toHaveLength(0);
+    expect(bot.last()?.params.text).toContain('Tài khoản quản trị');
+    await bot.send(ADMIN, { document: file(1) });
+    await bot.send(ADMIN, { document: file(1) });
+    expect(libraryKeys()).toHaveLength(1);
+    expect(bot.last()?.params.text).toContain('Đã thêm App 1.ipa');
+    await bot.tap('ipa:open');
+    const markup = bot.last()?.params.reply_markup as Telegram.InlineKeyboardMarkup;
+    expect(markup.inline_keyboard.flat().map(button => button.text)).toEqual(['App 1.ipa']);
+    const button = markup.inline_keyboard[0][0];
+    await bot.tap('callback_data' in button ? button.callback_data || '' : '');
+    expect(bot.last()).toMatchObject({ method: 'sendDocument', params: { chat_id: VISITOR, document: 'file-1' } });
+});
+
+it('paginates files from multiple KV pages and keeps them available to a private visitor', async () => {
+    const bot = setup();
+    for (let index = 1; index <= 11; index += 1) {
+        await bot.send(ADMIN, { document: file(index) });
+    }
+    await bot.tap('ipa:open');
+    expect(bot.last()?.params.text).toContain('(1/2)');
+    const first = bot.last()?.params.reply_markup as Telegram.InlineKeyboardMarkup;
+    expect(first.inline_keyboard.at(-1)).toEqual([{ text: 'Trang sau ›', callback_data: 'ipa:page:1' }]);
+    await bot.tap('ipa:page:1');
+    expect(bot.last()?.method).toBe('editMessageText');
+    expect(bot.last()?.params.text).toContain('(2/2)');
+    const last = bot.last()?.params.reply_markup as Telegram.InlineKeyboardMarkup;
+    expect(last.inline_keyboard.flat().map(button => button.text)).toEqual(['App 11.ipa', '‹ Trang trước']);
+});

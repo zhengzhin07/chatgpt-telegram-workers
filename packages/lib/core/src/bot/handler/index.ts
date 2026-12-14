@@ -3,6 +3,7 @@ import type { UpdateHandler } from './types';
 import { ENV } from '@chatgpt-telegram-workers/config';
 import { configureTelegram, Update2MessageHandler } from '@chatgpt-telegram-workers/telegram';
 import { WorkerContext } from '../context';
+import { handleIpaLibrary } from '../ipa-library';
 import { GroupMention } from './group';
 import { handleGroupManagement } from './group-management';
 import {
@@ -25,6 +26,7 @@ const SHARE_HANDLER: UpdateHandler[] = [
     new ServiceMessageFilter(),
     // 检查环境是否准备好: DATABASE
     new EnvChecker(),
+    { handle: handleIpaLibrary },
     // 过滤非白名单用户, 提前过滤减少KV消耗
     new AccessFilter(),
     // InlineKeyboard 回调(/models 切换模型等),必须在消息转换之前接管

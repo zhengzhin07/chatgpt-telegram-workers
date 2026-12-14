@@ -102,14 +102,17 @@ class BaseNewCommandHandler {
         context: WorkerContext,
     ): Promise<Response> {
         await ENV.DATABASE.delete(context.SHARE_CONTEXT.chatHistoryKey);
-        let text = ENV.I18N.command.new.new_chat_start + (showID ? `(${message.chat.id})` : '');
-        if (showID && message.chat.type === 'private') {
-            text = privateStartMessage(text);
-        }
+        const text = ENV.I18N.command.new.new_chat_start + (showID ? `(${message.chat.id})` : '');
         const params: Telegram.SendMessageParams = {
             chat_id: message.chat.id,
             text,
         };
+        if (showID && message.chat.type === 'private') {
+            Object.assign(params, privateStartMessage(text));
+        }
+        if (params.reply_markup) {
+            return createTelegramBotAPI(context.SHARE_CONTEXT.botToken).sendMessage(params);
+        }
         if (ENV.CONFIG.settings.showReplyButton && !isGroupChat(message.chat.type)) {
             params.reply_markup = {
                 keyboard: [[{ text: '/new' }, { text: '/redo' }]],
