@@ -3,6 +3,7 @@ import type { WorkerContext } from './context';
 import { ENV } from '@chatgpt-telegram-workers/config';
 import { MessageSender } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat } from './auth';
+import { IOS_SOURCES } from './toolkit/content';
 
 const FILE_PREFIX = 'ipa:library:';
 const PAGE_SIZE = 10;
@@ -58,7 +59,14 @@ async function libraryPage(page: number): Promise<{ text: string; reply_markup?:
         cursor = result.list_complete ? undefined : result.cursor;
     } while (cursor);
     if (!files.length) {
-        return { text: 'Chưa có file IPA nào trong danh sách.' };
+        return {
+            text: [
+                '📦 Kho file IPA',
+                'Chưa có file IPA do quản trị viên đăng. Bạn có thể mở các nguồn iOS chính thức bên dưới.',
+                'TestFlight để thử bản beta khi có lời mời. VLC để mở video và âm thanh. iSH để dùng terminal trên iPhone.',
+            ].join('\n\n'),
+            reply_markup: { inline_keyboard: IOS_SOURCES.map(([text, url]) => [{ text, url }]) },
+        };
     }
     files.sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }) || a.id.localeCompare(b.id));
     const pages = Math.ceil(files.length / PAGE_SIZE);
@@ -76,6 +84,7 @@ async function libraryPage(page: number): Promise<{ text: string; reply_markup?:
     if (arrows.length) {
         keyboard.push(arrows);
     }
+    keyboard.push([{ text: '🍏 Nguồn app iOS chính thức', callback_data: 'toolkit:ios' }]);
     return {
         text: `Danh sách file IPA (${current + 1}/${pages})\nChạm vào tên file để bot gửi cho bạn.`,
         reply_markup: { inline_keyboard: keyboard },

@@ -1,5 +1,7 @@
 import type * as Telegram from 'telegram-bot-api-types';
+import type { ToolkitPageContent } from './content';
 import { GROUP_MANAGEMENT_HELP } from '../handler/group-management';
+import { CONTENT_PAGES, puzzlePage } from './content';
 
 export const TOOLKIT_BUTTON: Telegram.InlineKeyboardButton = {
     text: '🧩 Tiện ích của mình',
@@ -31,7 +33,7 @@ export const TOOLKIT_COMMANDS = {
     donate: 'Xem cách ủng hộ chủ bot',
 } as const;
 
-const sections = {
+const sections: Readonly<Record<string, ToolkitPageContent>> = {
     home: {
         text: '🧩 Hôm nay bạn muốn mình giúp gì?',
         rows: [
@@ -52,17 +54,22 @@ const sections = {
     tools: {
         text: [
             '📎 Công cụ',
-            '/getid — Xem ID của bạn, nhóm hoặc người được trả lời.',
-            '/ocr — Trả lời một ảnh để đọc chữ trong ảnh.',
-            '/fileinfo — Trả lời một tệp để xem tên, loại và dung lượng.',
-            '/taive — Trả lời một tệp hoặc video để nhận lại bản sao.',
-            '/sticker — Trả lời một nhãn dán hoặc tệp PNG/WebP tối đa 512 KB.',
-            '/tien 10 USD VND — Đổi tiền theo tỷ giá tham khảo.',
-            '/timanh hoa sen — Tìm ảnh có nguồn.',
-            '/timphim Your Name — Tra cứu phim.',
-            '/viettay Chúc bạn một ngày vui — Tạo tấm thiệp chữ viết tay.',
-        ].join('\n'),
-        rows: [[['🪪 ID của mình', 'id']]],
+            'Mở một bộ ảnh, chọn phim cho tối nay hoặc đổi thử 10 USD. Nếu có ảnh hay tệp muốn xử lý, mở mục Hướng dẫn media.',
+        ].join('\n\n'),
+        rows: [
+            [
+                ['🖼 Ảnh Việt Nam', 'photos'],
+                ['🎬 Anime gợi ý', 'films'],
+            ],
+            [
+                ['💱 Tỷ giá hôm nay', 'rates'],
+                ['📎 Hướng dẫn media', 'media_examples'],
+            ],
+            [
+                ['🍏 Nguồn app iOS', 'ios'],
+                ['🪪 ID của mình', 'id'],
+            ],
+        ],
     },
     games: {
         text: [
@@ -75,7 +82,10 @@ const sections = {
                 ['🎲 Xúc xắc', 'dice'],
                 ['🎯 Phi tiêu', 'dart'],
             ],
-            [['🌿 Một câu hay', 'quote']],
+            [
+                ['🧠 Đố vui', 'quiz'],
+                ['🌿 Một câu hay', 'quote'],
+            ],
         ],
     },
     notes: {
@@ -87,11 +97,22 @@ const sections = {
             '/xoaghi lich — Xóa ghi chú.',
             '\nTrong nhóm, dùng /afk [lý do] để báo bận và /online để tắt. Khi bạn nhắn chuyện lại, AFK cũng tự tắt.',
         ].join('\n'),
-        rows: [[['📒 Xem ghi chú', 'listnotes']]],
+        rows: [
+            [['📒 Xem ghi chú', 'listnotes']],
+            [
+                ['📋 Mẫu ghi chú', 'note_examples'],
+                ['🌙 Báo bận mẫu', 'afk_example'],
+            ],
+        ],
     },
     group: {
         text: `🛡 Quản lý nhóm\n\n${GROUP_MANAGEMENT_HELP}`,
-        rows: [],
+        rows: [
+            [
+                ['📌 Mẫu nội quy', 'rules_example'],
+                ['👋 Mẫu lời chào', 'welcome_example'],
+            ],
+        ],
     },
     ai: {
         text: [
@@ -102,7 +123,7 @@ const sections = {
             '/img mô tả — Tạo ảnh nếu bot đã cấu hình mô hình ảnh.',
             '/models — Xem mô hình AI.',
         ].join('\n'),
-        rows: [],
+        rows: [[['💡 Mẫu câu hỏi AI', 'prompts']]],
     },
     about: {
         text: '🔒 Xem dữ liệu bot dùng hoặc gửi một ly cà phê cho chủ bot.',
@@ -111,18 +132,26 @@ const sections = {
                 ['🔒 Quyền riêng tư', 'privacy'],
                 ['☕ Ủng hộ', 'donate'],
             ],
+            [['🤍 Mẹo dùng bot', 'about_guide']],
         ],
     },
-} as const;
+    ...CONTENT_PAGES,
+};
 
 export function toolkitPage(section: string): { text: string; reply_markup: Telegram.InlineKeyboardMarkup } | null {
-    if (!Object.hasOwn(sections, section)) {
+    const page = Object.hasOwn(sections, section) ? sections[section] : puzzlePage(section);
+    if (!page) {
         return null;
     }
-    const page = sections[section as keyof typeof sections];
-    const keyboard: Telegram.InlineKeyboardButton[][] = page.rows.map(row =>
+    const keyboard: Telegram.InlineKeyboardButton[][] = (page.rows ?? []).map(row =>
         row.map(([text, id]) => ({ text, callback_data: `toolkit:${id}` })),
     );
+    for (const [text, url] of page.links ?? []) {
+        keyboard.push([{ text, url }]);
+    }
+    if (page.parent) {
+        keyboard.push([{ text: '‹ Quay lại mục trước', callback_data: `toolkit:${page.parent}` }]);
+    }
     if (section !== 'home') {
         keyboard.push([{ text: '‹ Menu chính', callback_data: 'toolkit:home' }]);
     }

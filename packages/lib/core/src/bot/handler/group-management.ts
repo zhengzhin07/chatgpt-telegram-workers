@@ -3,6 +3,7 @@ import type { WorkerContext } from '../context';
 import { ENV } from '@chatgpt-telegram-workers/config';
 import { createTelegramBotAPI, MessageSender } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat } from '../auth';
+import { RULES_SAMPLE } from '../toolkit/content';
 
 type BotAPI = ReturnType<typeof createTelegramBotAPI>;
 
@@ -241,6 +242,11 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
         }
         const enabled = (await ENV.DATABASE.get(`${prefix}enabled`)) === '1';
         if (!enabled && command !== 'quanlynhom') {
+            if (command === 'noiquy') {
+                return sender.sendPlainText(
+                    `${RULES_SAMPLE}\n\nQuản trị viên dùng /quanlynhom bat để bật tính năng trong nhóm và đặt nội quy riêng.`,
+                );
+            }
             return command
                 ? sender.sendPlainText('Quản trị viên hãy gửi /quanlynhom bat để bật tính năng trong nhóm.')
                 : null;
@@ -297,7 +303,7 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
         }
         if (command === 'noiquy') {
             const rules = await ENV.DATABASE.get(`${prefix}rules`);
-            return sender.sendPlainText(rules || 'Nhóm chưa có nội quy.');
+            return sender.sendPlainText(rules || RULES_SAMPLE);
         }
         if (command === 'quanlynhom' && !args) {
             return sender.sendPlainText(enabled ? GROUP_MANAGEMENT_HELP : 'Gửi /quanlynhom bat để bật quản lý nhóm.');
@@ -333,14 +339,18 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
                         `${new Date(entry.date * 1000).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })} · ${labels[entry.action] ?? entry.action} · ID ${entry.target}${entry.action === 'loc_tu' ? '' : ` · bởi ${entry.actor}`}`,
                 );
                 return sender.sendPlainText(
-                    lines.length ? `📋 Nhật ký nhóm\n\n${lines.join('\n')}` : 'Chưa có thao tác quản trị gần đây.',
+                    lines.length
+                        ? `📋 Nhật ký nhóm\n\n${lines.join('\n')}`
+                        : '📋 Nhật ký nhóm\n\nCảnh cáo, hạn chế nhắn và lọc từ khóa sẽ hiện ở đây khi nhóm có thao tác.\n\nDòng mẫu: Hạn chế nhắn · ID thành viên · Người thực hiện.',
                 );
             }
             case 'tucam': {
                 const block = `${prefix}blocked:`;
                 const words = (await keywordKeys(block)).map(key => key.slice(block.length)).slice(0, 30);
                 return sender.sendPlainText(
-                    words.length ? `Từ đang bị chặn\n• ${words.join('\n• ')}` : 'Nhóm chưa chặn từ nào.',
+                    words.length
+                        ? `Từ đang bị chặn\n• ${words.join('\n• ')}`
+                        : 'Nhóm chưa chặn từ nào. Quản trị viên có thể thử với một cụm cụ thể như /khoatu mời vay nhanh.',
                 );
             }
             case 'khoatu':

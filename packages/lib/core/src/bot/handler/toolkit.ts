@@ -4,6 +4,7 @@ import { ENV } from '@chatgpt-telegram-workers/config';
 import { MessageSender } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat } from '../auth';
 import { reportAfk, setAfk } from '../toolkit/afk';
+import { QUOTES } from '../toolkit/content';
 import { TOOLKIT_COMMANDS, toolkitPage } from '../toolkit/menu';
 import { readNotes, writeNote } from '../toolkit/notes';
 import {
@@ -16,14 +17,6 @@ import {
     searchMovies,
     sendSticker,
 } from '../toolkit/tools';
-
-const quotes = [
-    'Mệt thì ngồi xuống một chút. Đường còn đó, đâu có chạy mất.',
-    'Bạn có thể đi chậm. Hôm nay tiến được một bước cũng đáng tính rồi.',
-    'Đừng dành cả ngày để đoán người ta nghĩ gì. Pha cho mình một ly nước trước đã.',
-    'Có hôm điều tử tế nhất bạn làm được là cho mình thêm thời gian.',
-    'Việc khó cứ chia nhỏ ra. Mình ngồi đây, bạn bắt đầu phần đầu thôi.',
-];
 
 const privacy = [
     '🔒 Dữ liệu khi dùng bot',
@@ -83,7 +76,7 @@ function compatibility(sender: MessageSender, message: Telegram.Message) {
     );
 }
 
-function donate(sender: MessageSender) {
+async function donate(sender: MessageSender) {
     const { donateMomoUrl, donatePayPalUrl } = ENV.CONFIG.settings;
     const buttons: Telegram.InlineKeyboardButton[] = [];
     for (const [name, raw, domains] of [
@@ -100,13 +93,28 @@ function donate(sender: MessageSender) {
             buttons.push({ text: name, url: url.href });
         }
     }
-    return buttons.length
-        ? sender.sendRawMessage({
-              chat_id: sender.context.chat_id,
-              text: '☕ Cảm ơn bạn đã nghĩ đến mình. Chọn một cách ủng hộ chủ bot bên dưới nếu bạn thích nhé.',
-              reply_markup: { inline_keyboard: [buttons] },
-          })
-        : sender.sendPlainText('☕ Chủ bot chưa để lại link ủng hộ. Bạn ghé trò chuyện là mình vui rồi.');
+    if (buttons.length) {
+        return sender.sendRawMessage({
+            chat_id: sender.context.chat_id,
+            text: '☕ Cảm ơn bạn đã nghĩ đến mình. Chọn một cách ủng hộ chủ bot bên dưới nếu bạn thích nhé.',
+            reply_markup: { inline_keyboard: [buttons] },
+        });
+    }
+    const identity = await sender.api.getMeWithReturns().catch(() => null);
+    const name = identity?.result?.username;
+    const rows: Telegram.InlineKeyboardButton[][] = [];
+    if (name && /^[a-z0-9_]{5,32}$/i.test(name)) {
+        const share = new URL('https://t.me/share/url');
+        share.searchParams.set('url', `https://t.me/${name}`);
+        share.searchParams.set('text', 'Có bot này giúp tra phim, giữ ghi chú và có đố vui. Bạn thử nhé.');
+        rows.push([{ text: '💌 Chia sẻ bot với bạn bè', url: share.href }]);
+    }
+    rows.push([{ text: '‹ Về mục Dữ liệu · Ủng hộ', callback_data: 'toolkit:about' }]);
+    return sender.sendRawMessage({
+        chat_id: sender.context.chat_id,
+        text: '🤍 Một cách ủng hộ mình là giới thiệu bot cho người bạn có thể cần. Chọn người nhận trên Telegram rồi gửi nếu bạn muốn nhé.',
+        reply_markup: { inline_keyboard: rows },
+    });
 }
 
 async function postToChannel(sender: MessageSender, message: Telegram.Message, args: string) {
@@ -160,7 +168,25 @@ async function toolkitCallback(query: Telegram.CallbackQuery, context: WorkerCon
         case 'dart':
             return roll(sender, '🎯');
         case 'quote':
-            return sender.sendPlainText(quotes[Math.floor(Math.random() * quotes.length)]);
+            return sender.sendPlainText(QUOTES[Math.floor(Math.random() * QUOTES.length)]);
+        case 'lotus':
+            return searchImages(sender, 'hoa sen');
+        case 'rate_usd':
+            return exchange(sender, '10 USD VND');
+        case 'rate_jpy':
+            return exchange(sender, '1000 JPY VND');
+        case 'rate_eur':
+            return exchange(sender, '10 EUR VND');
+        case 'sample_card':
+            return handwriting(
+                sender,
+                {
+                    chat,
+                    message_thread_id:
+                        'message_thread_id' in query.message ? query.message.message_thread_id : undefined,
+                },
+                'Hôm nay cứ làm một việc nhỏ cho mình trước đã. Một ly nước cũng tính nhé.',
+            );
         case 'listnotes':
             return readNotes(sender, context, chat.id);
         case 'privacy':
@@ -170,6 +196,14 @@ async function toolkitCallback(query: Telegram.CallbackQuery, context: WorkerCon
         default:
             return new Response(null);
     }
+}
+
+function sendToolkitPage(sender: MessageSender, message: Telegram.Message, section: string) {
+    return sender.sendRawMessage({
+        chat_id: message.chat.id,
+        message_thread_id: message.message_thread_id,
+        ...toolkitPage(section)!,
+    });
 }
 
 export async function handleToolkit(update: Telegram.Update, context: WorkerContext): Promise<Response | null> {
@@ -209,11 +243,7 @@ export async function handleToolkit(update: Telegram.Update, context: WorkerCont
         }
         switch (menuLink ? 'tienich' : command) {
             case 'tienich':
-                return sender.sendRawMessage({
-                    chat_id: message.chat.id,
-                    message_thread_id: message.message_thread_id,
-                    ...toolkitPage('home')!,
-                });
+                return sendToolkitPage(sender, message, 'home');
             case 'getid':
                 return sendId(sender, message.from, message.chat.id, message.reply_to_message);
             case 'ghichu':
@@ -231,7 +261,7 @@ export async function handleToolkit(update: Telegram.Update, context: WorkerCont
             case 'oantuti':
                 return game(sender, args);
             case 'cauhay':
-                return sender.sendPlainText(quotes[Math.floor(Math.random() * quotes.length)]);
+                return sender.sendPlainText(QUOTES[Math.floor(Math.random() * QUOTES.length)]);
             case 'hopnhau':
                 return compatibility(sender, message);
             case 'privacy':
@@ -247,13 +277,15 @@ export async function handleToolkit(update: Telegram.Update, context: WorkerCont
             case 'ocr':
                 return await readImage(sender, message, context);
             case 'tien':
-                return await exchange(sender, args);
+                return args ? await exchange(sender, args) : sendToolkitPage(sender, message, 'rates');
             case 'timanh':
-                return await searchImages(sender, args);
+                return args ? await searchImages(sender, args) : sendToolkitPage(sender, message, 'photos');
             case 'timphim':
-                return await searchMovies(sender, args);
+                return args ? await searchMovies(sender, args) : sendToolkitPage(sender, message, 'films');
             case 'viettay':
-                return await handwriting(sender, message, args);
+                return args
+                    ? await handwriting(sender, message, args)
+                    : sendToolkitPage(sender, message, 'media_examples');
             case 'dangkenh':
                 return await postToChannel(sender, message, args);
             default:

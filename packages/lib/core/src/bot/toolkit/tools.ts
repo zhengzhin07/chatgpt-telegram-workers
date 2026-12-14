@@ -258,7 +258,11 @@ export async function searchMovies(sender: MessageSender, query: string) {
     });
 }
 
-export async function handwriting(sender: MessageSender, message: Telegram.Message, text: string) {
+export async function handwriting(
+    sender: MessageSender,
+    message: Pick<Telegram.Message, 'chat' | 'message_thread_id'>,
+    text: string,
+) {
     const characters = Array.from(text);
     if (!characters.length || characters.length > 240) {
         return sender.sendPlainText('Dùng /viettay kèm lời nhắn tối đa 240 ký tự.');

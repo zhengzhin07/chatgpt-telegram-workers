@@ -105,7 +105,7 @@ it('navigates menu buttons and runs real command routes with no owner access req
     await bot.tap('toolkit:tools');
     expect(bot.last()).toMatchObject({
         method: 'editMessageText',
-        body: { message_id: 8, text: expect.stringContaining('/ocr') },
+        body: { message_id: 8, text: expect.stringContaining('đổi thử 10 USD') },
     });
     await bot.tap('toolkit:id');
     expect(bot.last()?.body).toMatchObject({ text: expect.stringContaining(`ID của bạn: ${VISITOR}`) });
@@ -131,6 +131,45 @@ it('navigates menu buttons and runs real command routes with no owner access req
     await bot.send('/dangkenh @kenh_demo thử đăng');
     expect(bot.last()?.body).toMatchObject({ text: expect.stringContaining('Chủ bot') });
     expect(bot.calls.some(call => call.method === 'getChat')).toBe(false);
+});
+
+it('supplies useful content for new chats and lets users try examples from the menus', async () => {
+    const bot = fixture();
+    for (const [action, sample] of [
+        ['photos', 'Hội An'],
+        ['films', 'Kiki’s Delivery Service'],
+        ['media_examples', '/ocr'],
+        ['afk_example', '20h'],
+        ['rules_example', 'phiên bản và nguồn'],
+        ['welcome_example', '{ten}'],
+        ['prompts', 'Giải thích DNS'],
+        ['about_guide', '/new'],
+    ]) {
+        await bot.tap(`toolkit:${action}`);
+        expect(bot.last()).toMatchObject({
+            method: 'editMessageText',
+            body: { text: expect.stringContaining(sample) },
+        });
+    }
+    await bot.tap('toolkit:quiz_0');
+    expect(bot.last()?.body).toMatchObject({ text: expect.stringContaining('12 viên kẹo') });
+    await bot.tap('toolkit:quiz_0_1');
+    expect(bot.last()?.body).toMatchObject({ text: expect.stringContaining('Đúng rồi.') });
+    await bot.tap('toolkit:rate_usd');
+    expect(bot.last()?.body).toMatchObject({ text: expect.stringContaining('260.000 VND') });
+
+    await bot.send('/ghichu');
+    expect(bot.last()?.body).toMatchObject({ text: expect.stringContaining('Mẫu ghi chú để bắt đầu') });
+    expect([...bot.db.keys()].some(key => key.startsWith('toolkit:note:'))).toBe(false);
+    bot.db.set(GLOBAL_CONFIG_KEY, JSON.stringify({ settings: { allowAllUsers: true } }));
+    await bot.send('/donate');
+    expect(bot.last()?.body).toMatchObject({
+        reply_markup: {
+            inline_keyboard: expect.arrayContaining([
+                [{ text: '💌 Chia sẻ bot với bạn bè', url: expect.stringContaining('https://t.me/share/url?') }],
+            ]),
+        },
+    });
 });
 
 it('keeps notes private to their chat and clears group AFK after the user returns', async () => {

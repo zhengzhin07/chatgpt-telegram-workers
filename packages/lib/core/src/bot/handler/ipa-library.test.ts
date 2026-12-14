@@ -96,6 +96,11 @@ it('shows the Start button publicly and lists and sends IPA files uploaded by th
     }
     await bot.tap('ipa:open');
     expect(bot.last()?.params.text).toContain('Chưa có file IPA');
+    expect(bot.last()?.params.reply_markup).toMatchObject({
+        inline_keyboard: expect.arrayContaining([
+            [{ text: '🧪 TestFlight của Apple', url: 'https://testflight.apple.com/' }],
+        ]),
+    });
     await bot.send(VISITOR, { document: file(99) });
     expect(libraryKeys()).toHaveLength(0);
     expect(bot.last()?.params.text).toContain('Tài khoản quản trị');
@@ -105,7 +110,10 @@ it('shows the Start button publicly and lists and sends IPA files uploaded by th
     expect(bot.last()?.params.text).toContain('Đã thêm App 1.ipa');
     await bot.tap('ipa:open');
     const markup = bot.last()?.params.reply_markup as Telegram.InlineKeyboardMarkup;
-    expect(markup.inline_keyboard.flat().map(button => button.text)).toEqual(['App 1.ipa']);
+    expect(markup.inline_keyboard.flat().map(button => button.text)).toEqual([
+        'App 1.ipa',
+        '🍏 Nguồn app iOS chính thức',
+    ]);
     await bot.send(VISITOR, { text: '/ipa' });
     expect(bot.last()?.params.reply_markup).toEqual(markup);
     const button = markup.inline_keyboard[0][0];
@@ -214,10 +222,14 @@ it('paginates files from multiple KV pages and keeps them available to a private
     await bot.tap('ipa:open');
     expect(bot.last()?.params.text).toContain('(1/2)');
     const first = bot.last()?.params.reply_markup as Telegram.InlineKeyboardMarkup;
-    expect(first.inline_keyboard.at(-1)).toEqual([{ text: 'Trang sau ›', callback_data: 'ipa:page:1' }]);
+    expect(first.inline_keyboard.at(-2)).toEqual([{ text: 'Trang sau ›', callback_data: 'ipa:page:1' }]);
     await bot.tap('ipa:page:1');
     expect(bot.last()?.method).toBe('editMessageText');
     expect(bot.last()?.params.text).toContain('(2/2)');
     const last = bot.last()?.params.reply_markup as Telegram.InlineKeyboardMarkup;
-    expect(last.inline_keyboard.flat().map(button => button.text)).toEqual(['App 11.ipa', '‹ Trang trước']);
+    expect(last.inline_keyboard.flat().map(button => button.text)).toEqual([
+        'App 11.ipa',
+        '‹ Trang trước',
+        '🍏 Nguồn app iOS chính thức',
+    ]);
 });

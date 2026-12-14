@@ -3,6 +3,7 @@ import type { MessageSender } from '@chatgpt-telegram-workers/telegram';
 import type { WorkerContext } from '../context';
 import { ENV } from '@chatgpt-telegram-workers/config';
 import { loadChatRoleWithContext } from '../command/auth';
+import { toolkitPage } from './menu';
 
 const NOTE_NAME = /^[a-z0-9_-]{1,32}$/i;
 
@@ -28,11 +29,10 @@ export async function readNotes(sender: MessageSender, context: WorkerContext, c
         .map(entry => entry.name.slice(prefix.length))
         .sort()
         .slice(0, 30);
-    return sender.sendPlainText(
-        names.length
-            ? `📒 Ghi chú\n${names.map(name => `• ${name}`).join('\n')}\n\nGõ /ghichu tên để đọc.`
-            : 'Sổ còn trống. Dùng /luughi tên | nội dung để lưu ghi chú đầu tiên nhé.',
-    );
+    if (!names.length) {
+        return sender.sendRawMessage({ chat_id: chatId, ...toolkitPage('note_examples')! });
+    }
+    return sender.sendPlainText(`📒 Ghi chú\n${names.map(name => `• ${name}`).join('\n')}\n\nGõ /ghichu tên để đọc.`);
 }
 
 export async function writeNote(
