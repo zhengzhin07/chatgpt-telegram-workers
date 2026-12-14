@@ -880,6 +880,35 @@ async function run(): Promise<void> {
             s.expectEq('the same reply is completed', texts.at(-1), firstChunk + finalChunk);
             s.finish();
         }
+
+        {
+            const s = new Scenario('public access');
+            const visitor = 3003;
+            await harness.applyConfig({
+                settings: { allowAllUsers: true, allowedUserIds: [], allowedGroupIds: [] },
+            });
+            telegram.reset();
+            llm.reset();
+            await botClient.sendUpdate(
+                textMessage({ chatId: visitor, userId: visitor, text: 'Xin chào' }),
+                SECRET_TOKEN,
+            );
+            s.expectIncludes('an unlisted private visitor gets an AI reply', telegram.lastText(visitor), LLM_REPLY);
+            await botClient.sendUpdate(
+                mentionMessage({ chatId: GROUP_ID, chatType: 'supergroup', userId: visitor, text: 'Xin chào' }),
+                SECRET_TOKEN,
+            );
+            s.expectIncludes('a member of an unlisted group gets an AI reply', telegram.lastText(GROUP_ID), LLM_REPLY);
+            await botClient.sendUpdate(
+                callbackQuery({ data: 'm:0:0', userId: visitor, chatId: visitor, messageId: 5432 }),
+                SECRET_TOKEN,
+            );
+            s.expect(
+                'public chat access does not grant control of the global model',
+                telegram.lastCall('answerCallbackQuery')?.body?.text?.includes('cần quyền quản trị'),
+            );
+            s.finish();
+        }
     } finally {
         await harness.close();
     }

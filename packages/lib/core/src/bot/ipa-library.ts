@@ -2,6 +2,7 @@ import type * as Telegram from 'telegram-bot-api-types';
 import type { WorkerContext } from './context';
 import { ENV } from '@chatgpt-telegram-workers/config';
 import { MessageSender } from '@chatgpt-telegram-workers/telegram';
+import { isGroupChat } from './auth';
 
 const FILE_PREFIX = 'ipa:library:';
 const PAGE_SIZE = 10;
@@ -125,7 +126,42 @@ export async function handleIpaLibrary(update: Telegram.Update, context: WorkerC
         return handleLibraryButton(update.callback_query, context);
     }
     const message = update.message;
-    if (message?.chat.type === 'private' && message.text?.trim() === '/ipa') {
+    if (!message) {
+        return null;
+    }
+    const text = message.text?.trim() || '';
+    const groupCommand = /^\/(start|ipa)(?:@([a-z0-9_]+))?$/i.exec(text);
+    const settings = ENV.CONFIG.settings;
+    if (
+        groupCommand &&
+        isGroupChat(message.chat.type) &&
+        (settings.allowAllUsers ||
+            (settings.groupChatBotEnable && settings.allowedGroupIds.includes(String(message.chat.id))))
+    ) {
+        const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
+        try {
+            const bot = await sender.api.getMeWithReturns();
+            const name = bot.result.username;
+            if (!name || (groupCommand[2] && groupCommand[2].toLowerCase() !== name.toLowerCase())) {
+                return new Response(null);
+            }
+            const greeting = settings.startMessage.trim() || 'Chào cả nhóm!';
+            return await sender.sendRawMessage({
+                chat_id: message.chat.id,
+                text:
+                    groupCommand[1].toLowerCase() === 'start'
+                        ? `${greeting}\n\nChạm nút bên dưới để mở kho IPA trong chat riêng.`
+                        : 'Chạm nút bên dưới để mở kho IPA trong chat riêng với mình.',
+                reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
+                reply_markup: {
+                    inline_keyboard: [[{ text: 'Lấy File IPA', url: `https://t.me/${name}?start=ipa` }]],
+                },
+            });
+        } catch {
+            return sender.sendPlainText('Mở chat riêng với mình rồi gửi /ipa để lấy file nhé.');
+        }
+    }
+    if (message.chat.type === 'private' && (text === '/ipa' || /^\/start\s+ipa$/i.test(text))) {
         const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
         try {
             return await sender.sendRawMessage({ chat_id: message.chat.id, ...(await libraryPage(0)) });
@@ -133,5 +169,5 @@ export async function handleIpaLibrary(update: Telegram.Update, context: WorkerC
             return sender.sendPlainText('Bot chưa mở được danh sách IPA. Bạn thử lại nhé.');
         }
     }
-    return message?.document ? saveFile(message, context) : null;
+    return message.document ? saveFile(message, context) : null;
 }

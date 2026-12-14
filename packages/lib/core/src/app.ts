@@ -231,6 +231,7 @@ async function pageInfo(domain: string): Promise<Record<string, unknown>> {
         initUrl: '/init',
         interpolateUrl: base ? `${base}/interpolate` : '/interpolate',
         hasToken: !!ENV.TELEGRAM_TOKEN,
+        publicAccess: ENV.CONFIG.settings.allowAllUsers,
         commandMenu: await commandMenuStatus(),
         commands: commandsDocument(),
         docsUrl: DOCS_URL,

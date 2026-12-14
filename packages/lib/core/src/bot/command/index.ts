@@ -167,6 +167,9 @@ async function resolveConfigShortcutRole(
     if (!isGroupChat(message.chat.type)) {
         return null;
     }
+    if (ENV.CONFIG.settings.allowAllUsers && !ENV.CONFIG.settings.allowedGroupIds.includes(String(message.chat.id))) {
+        return null;
+    }
     const role = await loadChatRoleWithContext(message.chat.id, speakerId, context);
     return role === 'administrator' || role === 'creator' ? 'group_admin' : null;
 }
@@ -308,6 +311,13 @@ export function commandsBindScope(): Record<string, Telegram.SetMyCommandsParams
         add(scopeCommandMap.get('all_group_chats')!, 'noiquy', GROUP_COMMAND_DESCRIPTIONS.noiquy);
         for (const [command, description] of Object.entries(GROUP_COMMAND_DESCRIPTIONS)) {
             add(scopeCommandMap.get('all_chat_administrators')!, command, description);
+        }
+        if (ENV.CONFIG.settings.allowAllUsers) {
+            for (const scope of ['all_group_chats', 'all_chat_administrators'] as const) {
+                const commands = scopeCommandMap.get(scope)!;
+                add(commands, 'start', descriptions.start);
+                add(commands, 'ipa', 'Mở kho IPA trong chat riêng');
+            }
         }
     }
     for (const cmd of SYSTEM_COMMANDS) {

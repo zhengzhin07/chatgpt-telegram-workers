@@ -1,6 +1,6 @@
 import type { KVNamespaceBinding } from '@chatgpt-telegram-workers/config';
 import type * as Telegram from 'telegram-bot-api-types';
-import { ENV } from '@chatgpt-telegram-workers/config';
+import { ENV, GLOBAL_CONFIG_KEY } from '@chatgpt-telegram-workers/config';
 import { afterEach, expect, it, vi } from 'vitest';
 import { commandsBindScope } from '../command';
 import { handleUpdate } from './index';
@@ -9,8 +9,9 @@ const TOKEN = '123:TEST';
 const ADMIN = 1001;
 const VISITOR = 1002;
 
-function setup() {
+function setup(allowAllUsers = false) {
     const entries = new Map<string, { value: string; metadata?: unknown }>();
+    entries.set(GLOBAL_CONFIG_KEY, { value: JSON.stringify({ settings: { allowAllUsers } }) });
     const database: KVNamespaceBinding = {
         async get(key) {
             return entries.get(key)?.value ?? null;
@@ -36,7 +37,11 @@ function setup() {
     vi.stubGlobal(
         'fetch',
         vi.fn(async (url: string, request: RequestInit) => {
-            calls.push({ method: url.split('/').at(-1) || '', params: JSON.parse(String(request.body)) });
+            const method = url.split('/').at(-1) || '';
+            calls.push({ method, params: request.body ? JSON.parse(String(request.body)) : {} });
+            if (method === 'getMe') {
+                return Response.json({ ok: true, result: { username: 'ipa_test_bot' } });
+            }
             return Response.json({ ok: true, result: { message_id: 1 } });
         }),
     );
@@ -103,6 +108,28 @@ it('shows the Start button publicly and lists and sends IPA files uploaded by th
     const button = markup.inline_keyboard[0][0];
     await bot.tap('callback_data' in button ? button.callback_data || '' : '');
     expect(bot.last()).toMatchObject({ method: 'sendDocument', params: { chat_id: VISITOR, document: 'file-1' } });
+});
+
+it('opens the private IPA catalogue from group commands when the bot is public', async () => {
+    const bot = setup(true);
+    await bot.send(ADMIN, { document: file(1) });
+    const group: Telegram.Chat = { id: -100441, type: 'supergroup', title: 'Nhóm dùng thử' };
+    for (const text of ['/start', '/ipa@ipa_test_bot']) {
+        await bot.send(VISITOR, { chat: group, text });
+        expect(bot.last()?.params.reply_markup).toEqual({
+            inline_keyboard: [[{ text: 'Lấy File IPA', url: 'https://t.me/ipa_test_bot?start=ipa' }]],
+        });
+    }
+    const before = bot.last();
+    await bot.send(VISITOR, { chat: group, text: '/ipa@another_bot' });
+    expect(bot.last()?.method).toBe('getMe');
+    expect(before?.method).toBe('sendMessage');
+    await bot.send(VISITOR, { text: '/start ipa' });
+    expect(bot.last()?.params.text).toContain('Danh sách file IPA');
+    expect(commandsBindScope().all_group_chats.commands).toContainEqual({
+        command: 'ipa',
+        description: 'Mở kho IPA trong chat riêng',
+    });
 });
 
 it('publishes IPA and moderation commands in the Telegram menus where they can be used', async () => {

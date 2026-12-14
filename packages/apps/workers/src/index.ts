@@ -1,4 +1,5 @@
 import { createApp, ENV } from '@chatgpt-telegram-workers/core';
+import { enablePublicAccessOnce } from './public-access';
 
 /**
  * Cloudflare Workers 入口:最小依赖、自包含单文件。
@@ -16,6 +17,7 @@ let nextMenuCheck = 0;
 async function syncMenuOnStatusPage(env: unknown): Promise<void> {
     menuSyncActive = true;
     try {
+        await enablePublicAccessOnce();
         await app.syncCommandMenus(env);
     } catch {
         console.warn('Could not synchronize Telegram command menus');

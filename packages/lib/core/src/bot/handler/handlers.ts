@@ -180,10 +180,22 @@ export class CallbackQueryHandler implements UpdateHandler {
                 return ok();
             }
             const kind: ModelKind = ['m', 'mp', 'ml'].includes(parts[0]) ? 'chat' : 'image';
+            const changesModel = parts[0] === 'm' || parts[0] === 'im';
+            const chat = cb.message?.chat;
+            const settings = ENV.CONFIG.settings;
+            const owner = String(cb.from.id) === ENV.ADMIN_ID;
+            const trustedChat =
+                chat?.type === 'private'
+                    ? settings.allowedUserIds.includes(String(cb.from.id))
+                    : !!chat && settings.allowedGroupIds.includes(String(chat.id));
+            if (settings.allowAllUsers && changesModel && !owner && !trustedChat) {
+                await answer('Bạn có thể xem danh sách. Đổi mô hình chung cần quyền quản trị của bot.');
+                return ok();
+            }
 
-            // 群组内切换模型是全局变更,仅限管理员;私聊白名单已由 AccessFilter 把关
-            if (cb.message && isGroupChat(cb.message.chat.type)) {
-                const role = await loadChatRoleWithContext(cb.message.chat.id, cb.from.id, context);
+            // Group administrators still control changes to shared models in approved groups.
+            if (chat && isGroupChat(chat.type) && (changesModel || !settings.allowAllUsers)) {
+                const role = await loadChatRoleWithContext(chat.id, cb.from.id, context);
                 if (!role || !['administrator', 'creator'].includes(role)) {
                     await answer('No permission');
                     return ok();
