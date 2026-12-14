@@ -15,19 +15,24 @@ function fixture() {
     const records = new Map<string, string>([
         ['config:global', JSON.stringify({ settings: { language: 'zh-cn', systemInitMessage: null } })],
     ]);
+    const metadata = new Map<string, unknown>();
     const database: KVNamespaceBinding = {
         async get(key) {
             return records.get(key) ?? null;
         },
-        async put(key, value) {
+        async put(key, value, options) {
             records.set(key, value);
+            metadata.set(key, options?.metadata);
         },
         async delete(key) {
             records.delete(key);
+            metadata.delete(key);
         },
         async list({ prefix }) {
             return {
-                keys: [...records.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })),
+                keys: [...records.keys()]
+                    .filter(key => key.startsWith(prefix))
+                    .map(name => ({ name, metadata: metadata.get(name) })),
                 list_complete: true,
             };
         },
@@ -44,7 +49,10 @@ function fixture() {
                 const user = payload.user_id;
                 const admin = user === ADMIN || user === LIMITED_ADMIN || user === OTHER_ADMIN;
                 const status = admin ? 'administrator' : banned ? 'kicked' : 'member';
-                return Response.json({ ok: true, result: { status, can_restrict_members: user === ADMIN } });
+                return Response.json({
+                    ok: true,
+                    result: { status, can_restrict_members: user === ADMIN, can_delete_messages: user === ADMIN },
+                });
             }
             if (method === 'banChatMember') {
                 banned = true;
@@ -125,4 +133,25 @@ it('counts warnings and limits mute and ban to group admins with restriction rig
         user_id: MEMBER,
         only_if_banned: true,
     });
+    await bot.send('/nhatky');
+    expect(bot.reply()).toContain('dành cho quản trị viên');
+    await bot.send('/nhatky', ADMIN);
+    expect(bot.reply()).toContain('Cấm khỏi nhóm');
+});
+
+it('deletes messages containing terms a group admin has blocked and keeps a moderation record', async () => {
+    const bot = fixture();
+    await bot.send('/quanlynhom bat', ADMIN);
+    await bot.send('/khoatu quảng cáo', LIMITED_ADMIN);
+    expect(bot.reply()).toContain('cần quyền xóa');
+    await bot.send('/khoatu quảng cáo', ADMIN);
+    expect(bot.reply()).toContain('Đã chặn');
+    await bot.send('Đây là QUẢNG CÁO.');
+    expect(bot.calls.some(call => call.method === 'deleteMessage')).toBe(true);
+    await bot.send('/nhatky', ADMIN);
+    expect(bot.reply()).toContain('Lọc từ khóa');
+    await bot.send('/mokoatu quảng cáo', ADMIN);
+    const deletions = bot.calls.filter(call => call.method === 'deleteMessage').length;
+    await bot.send('Lại quảng cáo.');
+    expect(bot.calls.filter(call => call.method === 'deleteMessage')).toHaveLength(deletions);
 });

@@ -154,7 +154,12 @@ export async function handleIpaLibrary(update: Telegram.Update, context: WorkerC
                         : 'Chạm nút bên dưới để mở kho IPA trong chat riêng với mình.',
                 reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
                 reply_markup: {
-                    inline_keyboard: [[{ text: 'Lấy File IPA', url: `https://t.me/${name}?start=ipa` }]],
+                    inline_keyboard: [
+                        [{ text: 'Lấy File IPA', url: `https://t.me/${name}?start=ipa` }],
+                        ...(groupCommand[1].toLowerCase() === 'start'
+                            ? [[{ text: '🧩 Tiện ích của mình', url: `https://t.me/${name}?start=menu` }]]
+                            : []),
+                    ],
                 },
             });
         } catch {

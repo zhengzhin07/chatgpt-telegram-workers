@@ -18,6 +18,10 @@ export const GROUP_COMMAND_DESCRIPTIONS = {
     unmute: 'Mở lại quyền nhắn của thành viên',
     ban: 'Cấm thành viên khỏi nhóm',
     unban: 'Gỡ cấm theo ID thành viên',
+    nhatky: 'Xem các thao tác quản trị gần đây',
+    khoatu: 'Chặn từ khóa trong nhóm',
+    mokoatu: 'Gỡ từ khóa bị chặn',
+    tucam: 'Xem các từ khóa đang bị chặn',
 };
 const restrictionCommands = new Set(['ban', 'unban', 'mute', 'unmute']);
 const keywordCache = new Map<string, { expiresAt: number; keys: string[] }>();
@@ -31,9 +35,12 @@ export const GROUP_MANAGEMENT_HELP = [
     '/datchao <lời chào> — Có thể dùng {ten}, {nhom}. Gửi /datchao tat để tắt.',
     '/tukhoa <từ khóa> | <câu trả lời> — Đặt câu trả lời tự động',
     '/xoatukhoa <từ khóa> — Xóa câu trả lời tự động',
+    '/khoatu <từ khóa> và /mokoatu <từ khóa> — Quản lý từ bị chặn',
+    '/tucam — Xem từ đang bị chặn',
     '/canhcao [lý do] — Trả lời tin nhắn của thành viên để cảnh cáo',
     '/mute [số phút] và /unmute — Trả lời tin nhắn để hạn chế hoặc mở lại quyền nhắn',
     '/ban và /unban <ID> — Trả lời tin nhắn để cấm, dùng ID để gỡ cấm',
+    '/nhatky — Xem thao tác quản trị trong 7 ngày gần nhất',
     '/quanlynhom tat — Tắt quản lý nhóm',
 ].join('\n');
 
@@ -97,14 +104,14 @@ async function chatMember(
     api: BotAPI,
     chatId: number,
     userId: number,
-): Promise<{ status?: string; can_restrict_members?: boolean } | undefined> {
+): Promise<{ status?: string; can_restrict_members?: boolean; can_delete_messages?: boolean } | undefined> {
     const response = await api.getChatMember({ chat_id: chatId, user_id: userId });
     if (!response.ok) {
         return undefined;
     }
     const data = (await response.json()) as {
         ok?: boolean;
-        result?: { status?: string; can_restrict_members?: boolean };
+        result?: { status?: string; can_restrict_members?: boolean; can_delete_messages?: boolean };
     };
     return data.ok ? data.result : undefined;
 }
@@ -115,6 +122,22 @@ function isAdministrator(status: string | undefined): boolean {
 
 function userName(user: Telegram.User): string {
     return [user.first_name, user.last_name].filter(Boolean).join(' ');
+}
+
+interface ModerationEntry {
+    action: string;
+    actor: number;
+    target: number;
+    date: number;
+}
+
+async function logModeration(prefix: string, action: string, target: number, message: Telegram.Message) {
+    const actor = message.from?.id;
+    if (actor) {
+        const entry: ModerationEntry = { action, target, actor, date: message.date };
+        const key = `${prefix}log:${String(message.date).padStart(12, '0')}:${message.message_id}`;
+        await ENV.DATABASE.put(key, '1', { metadata: entry, expirationTtl: 7 * 24 * 60 * 60 }).catch(() => undefined);
+    }
 }
 
 async function moderate(
@@ -151,6 +174,7 @@ async function moderate(
         const history = await matchingKeys(warningPrefix);
         const count = new Set([...history.map(entry => entry.name), key]).size;
         const reason = args ? `\nLý do: ${args.slice(0, 500)}` : '';
+        await logModeration(prefix, action, targetId, message);
         return sender.sendPlainText(`⚠️ ${name} nhận cảnh cáo lần ${count}.${reason}`);
     }
     let response: Response;
@@ -182,6 +206,9 @@ async function moderate(
         confirmation = mute ? `Đã mute ${name} trong ${minutes} phút.` : `Đã mở lại quyền nhắn cho ${name}.`;
     }
     const result = response.ok && ((await response.json()) as { ok?: boolean }).ok;
+    if (result) {
+        await logModeration(prefix, action, targetId, message);
+    }
     return sender.sendPlainText(
         result ? confirmation : 'Telegram từ chối thao tác. Hãy kiểm tra quyền quản trị của bot.',
     );
@@ -236,10 +263,27 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
             }
             const normal = ` ${normalizeKeyword(text)} `;
             if (text) {
+                const blockedPrefix = `${prefix}blocked:`;
                 const keywordPrefix = `${prefix}keyword:`;
-                const key = (await keywordKeys(keywordPrefix)).find(entry =>
-                    normal.includes(` ${entry.slice(keywordPrefix.length)} `),
-                );
+                const [blockedWords, replyWords] = await Promise.all([
+                    keywordKeys(blockedPrefix),
+                    keywordKeys(keywordPrefix),
+                ]);
+                const blocked = blockedWords.find(key => normal.includes(` ${key.slice(blockedPrefix.length)} `));
+                if (blocked && message.from) {
+                    const member = await chatMember(api, message.chat.id, message.from.id);
+                    if (member?.status && !isAdministrator(member.status)) {
+                        const removed = await api.deleteMessage({
+                            chat_id: message.chat.id,
+                            message_id: message.message_id,
+                        });
+                        if (removed.ok) {
+                            await logModeration(prefix, 'loc_tu', message.from.id, message);
+                            return removed;
+                        }
+                    }
+                }
+                const key = replyWords.find(entry => normal.includes(` ${entry.slice(keywordPrefix.length)} `));
                 const reply = key && (await ENV.DATABASE.get(key));
                 if (reply) {
                     return sender.sendPlainText(reply);
@@ -270,6 +314,53 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
             return sender.sendPlainText('Bạn cần quyền hạn chế thành viên để dùng lệnh này.');
         }
         switch (command) {
+            case 'nhatky': {
+                const entries = (await matchingKeys(`${prefix}log:`))
+                    .map(entry => entry.metadata as ModerationEntry | undefined)
+                    .filter(entry => entry !== undefined)
+                    .sort((a, b) => b.date - a.date)
+                    .slice(0, 10);
+                const labels: Record<string, string> = {
+                    canhcao: 'Cảnh cáo',
+                    mute: 'Hạn chế nhắn',
+                    unmute: 'Mở quyền nhắn',
+                    ban: 'Cấm khỏi nhóm',
+                    unban: 'Gỡ cấm',
+                    loc_tu: 'Lọc từ khóa',
+                };
+                const lines = entries.map(
+                    entry =>
+                        `${new Date(entry.date * 1000).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })} · ${labels[entry.action] ?? entry.action} · ID ${entry.target}${entry.action === 'loc_tu' ? '' : ` · bởi ${entry.actor}`}`,
+                );
+                return sender.sendPlainText(
+                    lines.length ? `📋 Nhật ký nhóm\n\n${lines.join('\n')}` : 'Chưa có thao tác quản trị gần đây.',
+                );
+            }
+            case 'tucam': {
+                const block = `${prefix}blocked:`;
+                const words = (await keywordKeys(block)).map(key => key.slice(block.length)).slice(0, 30);
+                return sender.sendPlainText(
+                    words.length ? `Từ đang bị chặn\n• ${words.join('\n• ')}` : 'Nhóm chưa chặn từ nào.',
+                );
+            }
+            case 'khoatu':
+            case 'mokoatu': {
+                if (role?.status !== 'creator' && !role?.can_delete_messages) {
+                    return sender.sendPlainText('Bạn cần quyền xóa tin nhắn để cấu hình bộ lọc từ.');
+                }
+                const word = normalizeKeyword(args);
+                if (!word || word.length > 60) {
+                    return sender.sendPlainText(`Dùng /${command} từ khóa (tối đa 60 ký tự).`);
+                }
+                const block = `${prefix}blocked:`;
+                if (command === 'khoatu') {
+                    await ENV.DATABASE.put(block + word, '1');
+                } else {
+                    await ENV.DATABASE.delete(block + word);
+                }
+                keywordCache.delete(block);
+                return sender.sendPlainText(command === 'khoatu' ? `Đã chặn “${word}”.` : `Đã gỡ chặn “${word}”.`);
+            }
             case 'quanlynhom':
                 if (args === 'bat') {
                     await ENV.DATABASE.put(`${prefix}enabled`, '1');

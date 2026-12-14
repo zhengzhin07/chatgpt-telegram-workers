@@ -88,7 +88,10 @@ it('shows the Start button publicly and lists and sends IPA files uploaded by th
         await bot.send(user, { text: '/start' });
         expect(bot.last()?.params.text).toBe('Mình là vợ zhengzhin, mình có thể giúp gì cho bạn 🥰');
         expect(bot.last()?.params.reply_markup).toMatchObject({
-            inline_keyboard: [[{ text: 'Lấy File IPA', callback_data: 'ipa:open' }]],
+            inline_keyboard: [
+                [{ text: 'Lấy File IPA', callback_data: 'ipa:open' }],
+                [{ text: '🧩 Tiện ích của mình', callback_data: 'toolkit:home' }],
+            ],
         });
     }
     await bot.tap('ipa:open');
@@ -116,9 +119,15 @@ it('opens the private IPA catalogue from group commands when the bot is public',
     const group: Telegram.Chat = { id: -100441, type: 'supergroup', title: 'Nhóm dùng thử' };
     for (const text of ['/start', '/ipa@ipa_test_bot']) {
         await bot.send(VISITOR, { chat: group, text });
-        expect(bot.last()?.params.reply_markup).toEqual({
-            inline_keyboard: [[{ text: 'Lấy File IPA', url: 'https://t.me/ipa_test_bot?start=ipa' }]],
-        });
+        const markup = bot.last()?.params.reply_markup as Telegram.InlineKeyboardMarkup;
+        expect(markup.inline_keyboard[0]).toEqual([
+            { text: 'Lấy File IPA', url: 'https://t.me/ipa_test_bot?start=ipa' },
+        ]);
+        if (text === '/start') {
+            expect(markup.inline_keyboard[1]).toEqual([
+                { text: '🧩 Tiện ích của mình', url: 'https://t.me/ipa_test_bot?start=menu' },
+            ]);
+        }
     }
     const before = bot.last();
     await bot.send(VISITOR, { chat: group, text: '/ipa@another_bot' });

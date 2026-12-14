@@ -1,0 +1,161 @@
+import type * as Telegram from 'telegram-bot-api-types';
+import { ENV, GLOBAL_CONFIG_KEY } from '@chatgpt-telegram-workers/config';
+import { afterEach, expect, it, vi } from 'vitest';
+import { handleUpdate } from './index';
+
+const TOKEN = '123:TOOLKIT';
+const OWNER = 501;
+const VISITOR = 502;
+const GROUP: Telegram.Chat = { id: -100555, type: 'supergroup', title: 'Tiện ích' };
+
+function fixture() {
+    const db = new Map<string, string>([
+        [
+            GLOBAL_CONFIG_KEY,
+            JSON.stringify({ settings: { allowAllUsers: true, donatePayPalUrl: 'https://paypal.me/example' } }),
+        ],
+    ]);
+    ENV.merge({
+        ADMIN_ID: OWNER,
+        TELEGRAM_TOKEN: TOKEN,
+        DATABASE: {
+            get: async (key: string) => db.get(key),
+            put: async (key: string, value: string) => {
+                db.set(key, value);
+            },
+            delete: async (key: string) => {
+                db.delete(key);
+            },
+            list: async ({ prefix }: { prefix: string }) => ({
+                keys: [...db.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })),
+                list_complete: true,
+            }),
+        },
+    });
+    const calls: { method: string; body: Record<string, any> | FormData }[] = [];
+    vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: string | URL, init?: RequestInit) => {
+            const url = new URL(input);
+            if (url.hostname === 'api.frankfurter.dev') {
+                return Response.json({ rate: 26000, date: '2026-12-14' });
+            }
+            if (url.hostname === 'www.wikidata.org') {
+                return Response.json({
+                    search: [
+                        { id: 'Q21697406', label: 'Your Name', description: '2016 anime film' },
+                        { id: 'Q27016930', label: 'Your Name', description: '2016 novel' },
+                    ],
+                });
+            }
+            const method = url.pathname.split('/').at(-1)!;
+            const body = init?.body instanceof FormData ? init.body : JSON.parse(String(init?.body ?? '{}'));
+            calls.push({ method, body });
+            if (method === 'getMe') {
+                return Response.json({ ok: true, result: { username: 'kit_bot' } });
+            }
+            return Response.json({ ok: true, result: { message_id: 1 } });
+        }),
+    );
+    const user = (id: number): Telegram.User => ({ id, first_name: id === OWNER ? 'Linh' : 'Minh', is_bot: false });
+    const privateChat = (id: number): Telegram.Chat => ({ id, type: 'private', first_name: user(id).first_name });
+    let nextId = 0;
+    return {
+        db,
+        user,
+        calls,
+        last: () => calls.at(-1),
+        async send(text: string, actor = VISITOR, extra: Partial<Telegram.Message> = {}) {
+            const message_id = ++nextId;
+            await ENV.loadConfig(true);
+            return handleUpdate(TOKEN, {
+                update_id: message_id,
+                message: { message_id, text, from: user(actor), chat: privateChat(actor), date: 1700000000, ...extra },
+            });
+        },
+        async tap(data: string) {
+            await ENV.loadConfig(true);
+            return handleUpdate(TOKEN, {
+                update_id: ++nextId,
+                callback_query: {
+                    id: String(nextId),
+                    from: user(VISITOR),
+                    chat_instance: 'kit-test',
+                    data,
+                    message: { date: 1700000000, message_id: 8, chat: privateChat(VISITOR) },
+                },
+            });
+        },
+    };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('navigates menu buttons and runs real command routes with no owner access required', async () => {
+    const bot = fixture();
+    await bot.send('/start menu');
+    expect(bot.last()?.body).toMatchObject({
+        text: '🧩 Hôm nay bạn muốn mình giúp gì?',
+        reply_markup: {
+            inline_keyboard: expect.arrayContaining([
+                [expect.objectContaining({ callback_data: 'toolkit:tools' }), expect.anything()],
+            ]),
+        },
+    });
+    await bot.tap('toolkit:tools');
+    expect(bot.last()).toMatchObject({
+        method: 'editMessageText',
+        body: { message_id: 8, text: expect.stringContaining('/ocr') },
+    });
+    await bot.tap('toolkit:id');
+    expect(bot.last()?.body).toMatchObject({ text: expect.stringContaining(`ID của bạn: ${VISITOR}`) });
+    await bot.tap('toolkit:dice');
+    expect(bot.last()).toMatchObject({ method: 'sendDice', body: { emoji: '🎲' } });
+    await bot.send('/tien 2 USD VND');
+    expect(bot.last()?.body).toMatchObject({ text: expect.stringContaining('52.000 VND') });
+    await bot.send('/timphim Your Name');
+    expect(bot.last()?.body).toMatchObject({
+        reply_markup: {
+            inline_keyboard: [[{ text: 'Your Name (2016)', url: 'https://www.wikidata.org/wiki/Q21697406' }]],
+        },
+    });
+    await bot.send('/viettay <Bình yên>');
+    const outgoing = bot.last();
+    expect(outgoing?.method).toBe('sendDocument');
+    const document = (outgoing!.body as FormData).get('document') as File;
+    expect(await document.text()).toContain('&lt;Bình yên&gt;');
+    await bot.send('/donate');
+    expect(bot.last()?.body).toMatchObject({
+        reply_markup: { inline_keyboard: [[{ text: 'PayPal', url: 'https://paypal.me/example' }]] },
+    });
+    await bot.send('/dangkenh @kenh_demo thử đăng');
+    expect(bot.last()?.body).toMatchObject({ text: expect.stringContaining('Chủ bot') });
+    expect(bot.calls.some(call => call.method === 'getChat')).toBe(false);
+});
+
+it('keeps notes private to their chat and clears group AFK after the user returns', async () => {
+    const bot = fixture();
+    await bot.send('/luughi lich | Họp lúc 20h', OWNER);
+    await bot.send('/ghichu lich', VISITOR);
+    expect(bot.last()?.body).toMatchObject({ text: expect.stringContaining('chưa tìm thấy') });
+    await bot.send('/ghichu lich', OWNER);
+    expect(bot.last()?.body).toMatchObject({ text: expect.stringContaining('Họp lúc 20h') });
+
+    await bot.send('/afk đang học', OWNER, { chat: GROUP });
+    const target = {
+        chat: GROUP,
+        from: bot.user(OWNER),
+        text: 'Mình đi đây',
+        message_id: 22,
+        date: 1700000000,
+    } satisfies Telegram.Message;
+    await bot.send('Bạn ơi', VISITOR, { chat: GROUP, reply_to_message: target });
+    expect(
+        bot.calls.some(call => call.method === 'sendMessage' && JSON.stringify(call.body).includes('đang học')),
+    ).toBe(true);
+    await bot.send('Mình về rồi', OWNER, { chat: GROUP });
+    expect(
+        bot.calls.some(call => call.method === 'sendMessage' && JSON.stringify(call.body).includes('tắt báo bận')),
+    ).toBe(true);
+    expect([...bot.db.keys()].some(key => key.startsWith('toolkit:afk:'))).toBe(false);
+});

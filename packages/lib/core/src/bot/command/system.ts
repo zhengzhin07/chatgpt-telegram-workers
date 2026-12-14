@@ -71,6 +71,7 @@ export class HelpCommandHandler implements CommandHandler {
         const isPrivate = message.chat.type === 'private';
         const isOwner = isPrivate && String(message.from?.id) === ENV.ADMIN_ID;
         let helpMsg = `${ENV.I18N.command.help.summary}\n`;
+        helpMsg += '/tienich — Mở menu công cụ, ghi chú, trò chơi và quản lý nhóm\n';
         if (isPrivate) {
             helpMsg += '/start — Mở lời chào và các nút của bot\n';
         }
@@ -107,6 +108,9 @@ export class HelpCommandHandler implements CommandHandler {
                 '/setenv settings.startMessage=<lời chào> — Đổi lời chào /start',
                 '/setenv settings.systemInitMessage=<hướng dẫn> — Đổi cách AI trả lời',
                 '/setenv settings.assistantPersona=<tính cách> — Đổi giọng trò chuyện của bot',
+                '/setenv settings.donateMomoUrl=<link MoMo> — Đặt link ủng hộ',
+                '/setenv settings.donatePayPalUrl=<link PayPal> — Đặt link ủng hộ',
+                '/dangkenh @tenkenh <nội dung> — Đăng bài vào kênh',
             ].join('\n');
         }
         return sender.sendPlainText(helpMsg);

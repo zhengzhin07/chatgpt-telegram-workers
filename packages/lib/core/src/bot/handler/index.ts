@@ -17,6 +17,7 @@ import {
     SaveLastMessage,
     ServiceMessageFilter,
 } from './handlers';
+import { handleToolkit } from './toolkit';
 
 // 消息处理中间件
 const SHARE_HANDLER: UpdateHandler[] = [
@@ -29,6 +30,7 @@ const SHARE_HANDLER: UpdateHandler[] = [
     { handle: handleIpaLibrary },
     // 过滤非白名单用户, 提前过滤减少KV消耗
     new AccessFilter(),
+    { handle: handleToolkit },
     // InlineKeyboard 回调(/models 切换模型等),必须在消息转换之前接管
     new CallbackQueryHandler(),
     // 消息处理

@@ -8,6 +8,7 @@ import { executeRequest, formatInput } from '@chatgpt-telegram-workers/plugins';
 import { MessageSender } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat } from '../auth';
 import { GROUP_COMMAND_DESCRIPTIONS } from '../handler/group-management';
+import { TOOLKIT_COMMANDS } from '../toolkit/menu';
 import { loadChatRoleWithContext } from './auth';
 import { applyConfigShortcut, isConfigShortcutValue, parseConfigShortcut } from './env-shortcut';
 import { MENU_COMMANDS } from './menu-commands';
@@ -320,6 +321,7 @@ export function commandsBindScope(): Record<string, Telegram.SetMyCommandsParams
             }
         }
     }
+    add(privateCommands, 'tienich', TOOLKIT_COMMANDS.tienich);
     for (const cmd of SYSTEM_COMMANDS) {
         const description = descriptions[cmd.command.substring(1)] || '';
         if (cmd.privileged) {
@@ -333,6 +335,16 @@ export function commandsBindScope(): Record<string, Telegram.SetMyCommandsParams
             }
         }
     }
+    for (const [name, description] of Object.entries(TOOLKIT_COMMANDS)) {
+        if (name !== 'afk' && name !== 'online') {
+            add(privateCommands, name, description);
+        }
+        if (ENV.CONFIG.settings.allowAllUsers && name !== 'donate') {
+            add(scopeCommandMap.get('all_group_chats')!, name, description);
+            add(scopeCommandMap.get('all_chat_administrators')!, name, description);
+        }
+    }
+    add(ownerCommands, 'dangkenh', 'Đăng bài vào kênh Telegram');
     const extras = [
         ...ENV.CONFIG.customCommands
             .filter(c => c.enabled)
