@@ -6,6 +6,7 @@ import { ENV, type ConfigPatchRole, assertPatchAllowedFor } from '@chatgpt-teleg
 import { executeRequest, formatInput } from '@chatgpt-telegram-workers/plugins';
 import { MessageSender } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat } from '../auth';
+import { handleShopCommand } from '../shop';
 import { loadChatRoleWithContext } from './auth';
 import { applyConfigShortcut, isConfigShortcutValue, parseConfigShortcut } from './env-shortcut';
 import { MENU_COMMANDS } from './menu-commands';
@@ -211,6 +212,10 @@ export async function handleCommandMessage(
     message: Telegram.Message,
     context: WorkerContext,
 ): Promise<Response | null> {
+    const shopResponse = await handleShopCommand(message, context);
+    if (shopResponse) {
+        return shopResponse;
+    }
     let text = (message.text || message.caption || '').trim();
 
     // 自定义命令:修改全局配置(快捷指令)或替换为另一段命令文本

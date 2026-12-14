@@ -34,8 +34,18 @@ export type WorkersAIBinding = Pick<Ai, 'run'> & {
  */
 export interface KVNamespaceBinding {
     get: (key: string) => Promise<string | any>;
-    put: (key: string, value: string, info?: { expirationTtl?: number; expiration?: number }) => Promise<void>;
+    put: (
+        key: string,
+        value: string,
+        info?: { expirationTtl?: number; expiration?: number; metadata?: unknown },
+    ) => Promise<void>;
     delete: (key: string) => Promise<void>;
+    list?: (options: {
+        prefix: string;
+        cursor?: string;
+    }) => Promise<
+        { keys: { metadata?: unknown }[] } & ({ list_complete: true } | { list_complete: false; cursor: string })
+    >;
 }
 
 /** API 访问守卫绑定(限流/鉴权等前置 fetch) */

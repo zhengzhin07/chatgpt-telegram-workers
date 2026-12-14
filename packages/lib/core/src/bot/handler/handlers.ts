@@ -10,6 +10,7 @@ import { isGroupChat } from '../auth';
 import { loadChatRoleWithContext } from '../command/auth';
 import { chatWithMessage, extractUserMessageItem } from '../chat';
 import { handleCommandMessage } from '../command';
+import { isPublicShopCommand, SHOP_HELP } from '../shop';
 
 /**
  * Telegram 服务消息字段:入群/退群/改标题/置顶/建群/话题/视频聊天等。
@@ -115,6 +116,13 @@ export class AccessFilter implements UpdateHandler {
         if (chatType === 'private') {
             if (allowedUsers.has(`${userID}`) || allowedUsers.has(`${chatID}`)) {
                 return null;
+            }
+            const messageText = update.message?.text?.trim() || '';
+            if (ENV.DATABASE.list && isPublicShopCommand(messageText)) {
+                return null;
+            }
+            if (ENV.DATABASE.list && messageText === '/start') {
+                return sender.sendPlainText(`Chào bạn!\n\n${SHOP_HELP}`);
             }
             return sender.sendPlainText(text);
         }

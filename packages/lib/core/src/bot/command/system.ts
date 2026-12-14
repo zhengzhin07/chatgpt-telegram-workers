@@ -8,6 +8,7 @@ import { createTelegramBotAPI, MessageSender } from '@chatgpt-telegram-workers/t
 import { isGroupChat, TELEGRAM_AUTH_CHECKER } from '../auth';
 import { chatWithMessage } from '../chat';
 import { agentSummary, currentProvider, providerKeyboard, providerPage } from '../handler/handlers';
+import { SHOP_ADMIN_HELP, SHOP_HELP } from '../shop';
 import { MENU_COMMANDS } from './menu-commands';
 
 /** 把文本中的 HTML 特殊字符转义,避免插入 <pre> 时破坏标记 */
@@ -83,6 +84,12 @@ export class HelpCommandHandler implements CommandHandler {
                 helpMsg += `${plugin.command}：${plugin.description}\n`;
             }
         }
+        if (message.chat.type === 'private' && ENV.DATABASE.list) {
+            helpMsg += `\n${SHOP_HELP}\n`;
+            if (String(message.from?.id) === ENV.ADMIN_ID) {
+                helpMsg += SHOP_ADMIN_HELP;
+            }
+        }
         return sender.sendPlainText(helpMsg);
     };
 }
@@ -95,7 +102,10 @@ class BaseNewCommandHandler {
         context: WorkerContext,
     ): Promise<Response> {
         await ENV.DATABASE.delete(context.SHARE_CONTEXT.chatHistoryKey);
-        const text = ENV.I18N.command.new.new_chat_start + (showID ? `(${message.chat.id})` : '');
+        let text = ENV.I18N.command.new.new_chat_start + (showID ? `(${message.chat.id})` : '');
+        if (showID && message.chat.type === 'private' && ENV.DATABASE.list) {
+            text += `\n\n${SHOP_HELP}`;
+        }
         const params: Telegram.SendMessageParams = {
             chat_id: message.chat.id,
             text,
