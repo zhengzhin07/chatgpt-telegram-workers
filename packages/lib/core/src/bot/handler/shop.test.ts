@@ -72,6 +72,16 @@ function setup(allowAllUsers = false) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Telegram storefront', () => {
+    it('accepts zero-priced products with the Vietnamese currency suffix', async () => {
+        const bot = setup();
+        await bot.message('/themsp 1  |   App_demo_2.0  |  0đ', ADMIN);
+        expect(bot.sent.at(-1)?.text).toContain('Đã lưu 1 — App_demo_2.0 — 0 ₫');
+        await bot.message('/sanpham', BUYER);
+        expect(bot.sent.at(-1)?.text).toContain('1 — App_demo_2.0 — 0 ₫');
+        await bot.message('/dat 1', BUYER);
+        expect(bot.sent.at(-2)).toMatchObject({ chat_id: ADMIN, text: expect.stringContaining('Giá 0 ₫') });
+    });
+
     it('lists, updates and hides items and sends one notification per buyer message', async () => {
         const bot = setup();
         await bot.message('/start', BUYER);

@@ -5,7 +5,7 @@ import { MessageSender } from '@chatgpt-telegram-workers/telegram';
 
 const PRODUCT_PREFIX = 'shop:product:';
 const PRODUCT_CODE = /^[a-z0-9][a-z0-9_-]{0,23}$/;
-const PRICE = /^[1-9][0-9]{0,8}$/;
+const PRICE = /^(0|[1-9][0-9]{0,8})(?:\s*[đ₫])?$/i;
 const vietnameseNumber = new Intl.NumberFormat('vi-VN');
 
 interface Product {
@@ -52,18 +52,19 @@ async function listProducts(sender: MessageSender): Promise<Response> {
 
 async function saveProduct(args: string, sender: MessageSender): Promise<Response> {
     const parts = args.split('|').map(part => part.trim());
-    const [rawCode = '', name = '', price = ''] = parts;
+    const [rawCode = '', name = '', rawPrice = ''] = parts;
     const code = rawCode.toLowerCase();
+    const price = PRICE.exec(rawPrice)?.[1];
     if (
         parts.length !== 3 ||
         !PRODUCT_CODE.test(code) ||
         !name ||
         name.length > 100 ||
         /[\r\n]/.test(name) ||
-        !PRICE.test(price)
+        price === undefined
     ) {
         return sender.sendPlainText(
-            'Dùng /themsp <mã> | <tên> | <giá>. Mã tối đa 24 ký tự gồm chữ, số, dấu gạch ngang hoặc gạch dưới. Giá nhập bằng số nguyên VND, ví dụ 50000.',
+            'Dùng /themsp <mã> | <tên> | <giá>. Mã tối đa 24 ký tự gồm chữ, số, dấu gạch ngang hoặc gạch dưới. Ví dụ giá 50000 hoặc 0đ nếu miễn phí.',
         );
     }
     const product: Product = { code, name, price: Number(price) };
