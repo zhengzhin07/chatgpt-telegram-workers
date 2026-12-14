@@ -10,4 +10,7 @@ const app = createApp({
     },
 });
 
-export default app;
+export default {
+    fetch: app.fetch,
+    scheduled: (_event: unknown, env: unknown) => app.syncCommandMenus(env),
+};

@@ -3,6 +3,7 @@ import { ENV } from '@chatgpt-telegram-workers/config';
 import { PAGE_HTML } from '@chatgpt-telegram-workers/web';
 import { createAdminMethods, requireAuth } from './admin';
 import { commandsBindScope, commandsDocument, configureTelegram, createTelegramBotAPI, handleUpdate } from './bot';
+import { commandMenuStatus, syncTelegramCommandMenus } from './bot/command/menu-sync';
 import { createRpcHandler, type RpcMethods } from './rpc';
 
 const DOCS_URL = 'https://github.com/TBXark/ChatGPT-Telegram-Workers/tree/master/doc';
@@ -29,6 +30,7 @@ export interface AppOptions {
 /** fetch 兼容的应用对象:可直接作为 Workers 默认导出,也可交给 node-server 的 serve。 */
 export interface App {
     fetch(request: Request, env?: unknown): Promise<Response>;
+    syncCommandMenus(env?: unknown): Promise<void>;
 }
 
 function errorToString(e: Error | any): string {
@@ -219,7 +221,7 @@ async function telegramSafeHook(request: Request, token: string): Promise<Respon
 }
 
 /** 首页数据:由前端 home/main.ts 通过 pages.info 拉取渲染。 */
-function pageInfo(domain: string): Record<string, unknown> {
+async function pageInfo(domain: string): Promise<Record<string, unknown>> {
     const base = ENV.publicBaseUrl?.replace(/\/+$/, '');
     return {
         domain,
@@ -229,6 +231,7 @@ function pageInfo(domain: string): Record<string, unknown> {
         initUrl: '/init',
         interpolateUrl: base ? `${base}/interpolate` : '/interpolate',
         hasToken: !!ENV.TELEGRAM_TOKEN,
+        commandMenu: await commandMenuStatus(),
         commands: commandsDocument(),
         docsUrl: DOCS_URL,
         repoUrl: REPO_URL,
@@ -278,6 +281,10 @@ export function createApp(options: AppOptions = {}): App {
     }
 
     return {
+        async syncCommandMenus(env?: unknown): Promise<void> {
+            await setup(env);
+            await syncTelegramCommandMenus();
+        },
         async fetch(request: Request, env?: unknown): Promise<Response> {
             await setup(env);
             const { pathname } = new URL(request.url);
