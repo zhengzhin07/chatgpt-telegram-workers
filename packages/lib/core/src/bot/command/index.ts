@@ -318,35 +318,32 @@ export function commandsBindScope(): Record<string, Telegram.SetMyCommandsParams
             for (const scope of ['all_group_chats', 'all_chat_administrators'] as const) {
                 const commands = scopeCommandMap.get(scope)!;
                 add(commands, 'start', descriptions.start);
-                add(commands, 'ipa', 'Mở kho IPA trong chat riêng');
+                add(commands, 'ipa', 'Mở kho IPA ngay trong nhóm');
                 add(commands, 'timipa', 'Tìm file IPA theo tên hoặc phiên bản');
             }
         }
     }
-    add(privateCommands, 'tienich', TOOLKIT_COMMANDS.tienich);
     for (const cmd of SYSTEM_COMMANDS) {
         const description = descriptions[cmd.command.substring(1)] || '';
         if (cmd.privileged) {
             add(ownerCommands, cmd.command, description);
             continue;
         }
-        for (const scope of cmd.scopes ?? []) {
-            const commands = scopeCommandMap.get(scope as CommonScope);
-            if (commands) {
-                add(commands, cmd.command, description);
-            }
+        if (MENU_COMMANDS.includes(cmd.command)) {
+            add(privateCommands, cmd.command, description);
         }
     }
     for (const [name, description] of Object.entries(TOOLKIT_COMMANDS)) {
-        if (name !== 'afk' && name !== 'online') {
-            add(privateCommands, name, description);
-        }
-        if (ENV.CONFIG.settings.allowAllUsers && name !== 'donate') {
-            add(scopeCommandMap.get('all_group_chats')!, name, description);
-            add(scopeCommandMap.get('all_chat_administrators')!, name, description);
+        add(privateCommands, name, description);
+        if (name === 'getid') {
+            for (const scope of ['all_group_chats', 'all_chat_administrators'] as const) {
+                add(scopeCommandMap.get(scope)!, name, description);
+            }
         }
     }
-    add(ownerCommands, 'dangkenh', 'Đăng bài vào kênh Telegram');
+    for (const scope of ['all_group_chats', 'all_chat_administrators'] as const) {
+        add(scopeCommandMap.get(scope)!, 'help', 'Xem lệnh dùng trong nhóm');
+    }
     const extras = [
         ...ENV.CONFIG.customCommands
             .filter(c => c.enabled)

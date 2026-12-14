@@ -91,7 +91,7 @@ describe('handleUpdate: service messages are never answered', () => {
         expect(sent).toEqual([]);
     });
 
-    it('still replies to a non-whitelisted group for a real text message', async () => {
+    it('ignores ordinary messages in unlisted groups and preserves the allowlist for commands', async () => {
         const sent: string[] = [];
         stubFetch(sent);
         ENV.merge({
@@ -99,6 +99,8 @@ describe('handleUpdate: service messages are never answered', () => {
             DATABASE: fakeKV({ settings: { allowAllUsers: false, allowedGroupIds: [] }, chatProviders: [] }),
         });
         await handleUpdate(TOKEN, { update_id: 2, message: message({ text: 'hello' }) } as Telegram.Update);
+        expect(sent).toHaveLength(0);
+        await handleUpdate(TOKEN, { update_id: 3, message: message({ text: '/getid' }) } as Telegram.Update);
         expect(sent.length).toBe(1);
         expect(sent[0]).toContain('white list');
     });

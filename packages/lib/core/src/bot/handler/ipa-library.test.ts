@@ -59,7 +59,7 @@ function setup(allowAllUsers = false) {
                 message: { message_id, date: 1700000000, chat: chat(from), from: user(from), ...payload },
             });
         },
-        async tap(data: string, from = VISITOR) {
+        async tap(data: string, from = VISITOR, destination = chat(from), thread?: number) {
             const update_id = nextId++;
             return handleUpdate(TOKEN, {
                 update_id,
@@ -68,7 +68,7 @@ function setup(allowAllUsers = false) {
                     from: user(from),
                     chat_instance: 'private-test',
                     data,
-                    message: { message_id: 5, date: 1700000000, chat: chat(from) },
+                    message: { message_id: 5, date: 1700000000, chat: destination, message_thread_id: thread },
                 },
             });
         },
@@ -90,17 +90,13 @@ it('shows the Start button publicly and lists and sends IPA files uploaded by th
         expect(bot.last()?.params.reply_markup).toMatchObject({
             inline_keyboard: [
                 [{ text: 'Lấy File IPA', callback_data: 'ipa:open' }],
-                [{ text: '🧩 Tiện ích của mình', callback_data: 'toolkit:home' }],
+                [{ text: '📋 Các lệnh của bot', callback_data: 'toolkit:home' }],
             ],
         });
     }
     await bot.tap('ipa:open');
     expect(bot.last()?.params.text).toContain('Chưa có file IPA');
-    expect(bot.last()?.params.reply_markup).toMatchObject({
-        inline_keyboard: expect.arrayContaining([
-            [{ text: '🧪 TestFlight của Apple', url: 'https://testflight.apple.com/' }],
-        ]),
-    });
+    expect(bot.last()?.params.reply_markup).toMatchObject({ inline_keyboard: [] });
     await bot.send(VISITOR, { document: file(99) });
     expect(libraryKeys()).toHaveLength(0);
     expect(bot.last()?.params.text).toContain('Tài khoản quản trị');
@@ -110,10 +106,7 @@ it('shows the Start button publicly and lists and sends IPA files uploaded by th
     expect(bot.last()?.params.text).toContain('Đã thêm App 1.ipa');
     await bot.tap('ipa:open');
     const markup = bot.last()?.params.reply_markup as Telegram.InlineKeyboardMarkup;
-    expect(markup.inline_keyboard.flat().map(button => button.text)).toEqual([
-        'App 1.ipa',
-        '🍏 Nguồn app iOS chính thức',
-    ]);
+    expect(markup.inline_keyboard.flat().map(button => button.text)).toEqual(['App 1.ipa']);
     await bot.send(VISITOR, { text: '/ipa' });
     expect(bot.last()?.params.reply_markup).toEqual(markup);
     const button = markup.inline_keyboard[0][0];
@@ -121,35 +114,36 @@ it('shows the Start button publicly and lists and sends IPA files uploaded by th
     expect(bot.last()).toMatchObject({ method: 'sendDocument', params: { chat_id: VISITOR, document: 'file-1' } });
 });
 
-it('opens the private IPA catalogue from group commands when the bot is public', async () => {
+it('opens and sends an IPA in the same group topic without a private chat', async () => {
     const bot = setup(true);
     await bot.send(ADMIN, { document: file(1) });
     const group: Telegram.Chat = { id: -100441, type: 'supergroup', title: 'Nhóm dùng thử' };
-    for (const text of ['/start', '/ipa@ipa_test_bot']) {
-        await bot.send(VISITOR, { chat: group, text });
-        const markup = bot.last()?.params.reply_markup as Telegram.InlineKeyboardMarkup;
-        expect(markup.inline_keyboard[0]).toEqual([
-            { text: 'Lấy File IPA', url: 'https://t.me/ipa_test_bot?start=ipa' },
-        ]);
-        if (text === '/start') {
-            expect(markup.inline_keyboard[1]).toEqual([
-                { text: '🧩 Tiện ích của mình', url: 'https://t.me/ipa_test_bot?start=menu' },
-            ]);
-        }
-    }
-    const before = bot.last();
+    await bot.send(VISITOR, { chat: group, text: '/start', message_thread_id: 12 });
+    expect(bot.last()?.params.reply_markup).toEqual({
+        inline_keyboard: [[{ text: 'Lấy File IPA', callback_data: 'ipa:open' }]],
+    });
+    await bot.tap('ipa:open', VISITOR, group, 12);
+    expect(bot.last()).toMatchObject({ method: 'sendMessage', params: { chat_id: group.id, message_thread_id: 12 } });
+    const fileButton = (bot.last()!.params.reply_markup as Telegram.InlineKeyboardMarkup).inline_keyboard[0][0];
+    expect(fileButton).toMatchObject({ text: 'App 1.ipa', callback_data: expect.stringMatching(/^ipa:file:/) });
+    await bot.tap('callback_data' in fileButton ? fileButton.callback_data || '' : '', VISITOR + 1, group, 12);
+    expect(bot.last()).toMatchObject({
+        method: 'sendDocument',
+        params: { chat_id: group.id, message_thread_id: 12, document: 'file-1' },
+    });
+    await bot.send(VISITOR, { chat: group, text: '/ipa@ipa_test_bot', message_thread_id: 12 });
+    expect(bot.last()?.params.text).toContain('Danh sách file IPA');
     await bot.send(VISITOR, { chat: group, text: '/ipa@another_bot' });
     expect(bot.last()?.method).toBe('getMe');
-    expect(before?.method).toBe('sendMessage');
     await bot.send(VISITOR, { text: '/start ipa' });
     expect(bot.last()?.params.text).toContain('Danh sách file IPA');
     expect(commandsBindScope().all_group_chats.commands).toContainEqual({
         command: 'ipa',
-        description: 'Mở kho IPA trong chat riêng',
+        description: 'Mở kho IPA ngay trong nhóm',
     });
 });
 
-it('finds stored IPA files by normalized name and delivers group results privately', async () => {
+it('finds stored IPA files by normalized name and sends group results to the group', async () => {
     const bot = setup(true);
     await bot.send(ADMIN, { document: { ...file(1), file_name: 'Sổ tay 3.0.ipa' } });
     await bot.send(ADMIN, { document: { ...file(2), file_name: 'Sổ tay 2.0.ipa' } });
@@ -161,20 +155,20 @@ it('finds stored IPA files by normalized name and delivers group results private
     });
     expect(JSON.stringify(privateResults)).not.toContain('Sổ tay 2.0.ipa');
 
-    await bot.send(VISITOR, {
-        chat: { type: 'supergroup', title: 'Nhóm', id: -100441 },
-        text: '/timipa@ipa_test_bot so tay 2.0',
-    });
+    const group = { type: 'supergroup', title: 'Nhóm', id: -100441 } satisfies Telegram.Chat;
+    await bot.send(VISITOR, { chat: group, text: '/timipa@ipa_test_bot so tay 2.0' });
     const groupResult = (bot.last()!.params.reply_markup as Telegram.InlineKeyboardMarkup).inline_keyboard[0][0];
     expect(groupResult).toMatchObject({
         text: 'Sổ tay 2.0.ipa',
-        url: expect.stringContaining('https://t.me/ipa_test_bot?start=ipa_file_'),
+        callback_data: expect.stringMatching(/^ipa:file:/),
     });
     expect(bot.last()?.method).toBe('sendMessage');
-    if (!('url' in groupResult) || !groupResult.url) {
-        throw new Error('Expected a Telegram deep link');
+    if (!('callback_data' in groupResult) || !groupResult.callback_data) {
+        throw new Error('Expected a file callback');
     }
-    await bot.send(VISITOR, { text: `/start ${new URL(groupResult.url).searchParams.get('start')}` });
+    await bot.tap(groupResult.callback_data, VISITOR, group);
+    expect(bot.last()).toMatchObject({ method: 'sendDocument', params: { chat_id: group.id, document: 'file-2' } });
+    await bot.send(VISITOR, { text: `/start ipa_file_${groupResult.callback_data.slice('ipa:file:'.length)}` });
     expect(bot.last()).toMatchObject({ method: 'sendDocument', params: { chat_id: VISITOR, document: 'file-2' } });
 });
 
@@ -193,6 +187,7 @@ it('publishes IPA and moderation commands in the Telegram menus where they can b
     });
     expect(menus.all_group_chats.commands).toContainEqual({ command: 'noiquy', description: 'Xem nội quy nhóm' });
     expect(menus.all_group_chats.commands.map(item => item.command)).not.toContain('ban');
+    expect(menus.all_private_chats.commands.map(item => item.command)).not.toContain('appvn');
     const moderatorCommands = menus.all_chat_administrators.commands.map(item => item.command);
     expect(moderatorCommands).toEqual(
         expect.arrayContaining([
@@ -207,31 +202,37 @@ it('publishes IPA and moderation commands in the Telegram menus where they can b
             'unmute',
             'ban',
             'unban',
+            'kiemtra',
+            'settag',
+            'video',
+            'xoa',
+            'kick',
         ]),
     );
 });
 
-it('lists the current IPA, welcome and group features in the owner help without sales commands', async () => {
+it('does not deliver an IPA callback in a group excluded from the library', async () => {
+    const bot = setup(false);
+    await bot.send(ADMIN, { document: file(1) });
+    await bot.tap('ipa:open');
+    const markup = bot.last()!.params.reply_markup as Telegram.InlineKeyboardMarkup;
+    const fileButton = markup.inline_keyboard[0][0];
+    const group: Telegram.Chat = { id: -100441, type: 'supergroup', title: 'Nhóm chưa được phép' };
+    await bot.tap('callback_data' in fileButton ? fileButton.callback_data || '' : '', VISITOR, group);
+    expect(bot.last()?.method).not.toBe('sendDocument');
+});
+
+it('keeps owner help focused on IPA, data and administration', async () => {
     const bot = setup();
     await bot.send(ADMIN, { text: '/help' });
     const help = bot.last()?.params.text || '';
     for (const label of [
-        'Lấy File IPA',
+        '/ipa',
+        '/timipa',
         'gửi hoặc chuyển tiếp tệp .ipa',
         'settings.startMessage',
         'settings.systemInitMessage',
-        '/quanlynhom bat',
-        '/quanlynhom tat',
-        '/noiquy',
-        '/datnoiquy',
-        '/datchao',
-        '/tukhoa',
-        '/xoatukhoa',
-        '/canhcao',
-        '/mute',
-        '/unmute',
-        '/ban',
-        '/unban',
+        '/quanlynhom',
     ]) {
         expect(help).toContain(label);
     }
@@ -251,14 +252,10 @@ it('paginates files from multiple KV pages and keeps them available to a private
     await bot.tap('ipa:open');
     expect(bot.last()?.params.text).toContain('(1/2)');
     const first = bot.last()?.params.reply_markup as Telegram.InlineKeyboardMarkup;
-    expect(first.inline_keyboard.at(-2)).toEqual([{ text: 'Trang sau ›', callback_data: 'ipa:page:1' }]);
+    expect(first.inline_keyboard.at(-1)).toEqual([{ text: 'Trang sau ›', callback_data: 'ipa:page:1' }]);
     await bot.tap('ipa:page:1');
     expect(bot.last()?.method).toBe('editMessageText');
     expect(bot.last()?.params.text).toContain('(2/2)');
     const last = bot.last()?.params.reply_markup as Telegram.InlineKeyboardMarkup;
-    expect(last.inline_keyboard.flat().map(button => button.text)).toEqual([
-        'App 11.ipa',
-        '‹ Trang trước',
-        '🍏 Nguồn app iOS chính thức',
-    ]);
+    expect(last.inline_keyboard.flat().map(button => button.text)).toEqual(['App 11.ipa', '‹ Trang trước']);
 });

@@ -7,9 +7,8 @@ import { ENV } from '@chatgpt-telegram-workers/config';
 import { createTelegramBotAPI, MessageSender } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat, TELEGRAM_AUTH_CHECKER } from '../auth';
 import { chatWithMessage } from '../chat';
-import { GROUP_MANAGEMENT_HELP } from '../handler/group-management';
 import { agentSummary, currentProvider, providerKeyboard, providerPage } from '../handler/handlers';
-import { MENU_COMMANDS } from './menu-commands';
+import { toolkitPage } from '../toolkit/menu';
 import { privateStartMessage } from './start-message';
 
 /** 把文本中的 HTML 特殊字符转义,避免插入 <pre> 时破坏标记 */
@@ -70,18 +69,8 @@ export class HelpCommandHandler implements CommandHandler {
         const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
         const isPrivate = message.chat.type === 'private';
         const isOwner = isPrivate && String(message.from?.id) === ENV.ADMIN_ID;
-        let helpMsg = `${ENV.I18N.command.help.summary}\n`;
-        helpMsg += '/tienich — Mở menu công cụ, ghi chú, trò chơi và quản lý nhóm\n';
-        helpMsg += '/ios — Tra App Store VN, bản iOS mới, link iPhone và mẹo Phím tắt\n';
-        if (isPrivate) {
-            helpMsg += '/start — Mở lời chào và các nút của bot\n';
-        }
-        for (const cmd of MENU_COMMANDS) {
-            const desc = ENV.I18N.command.help[cmd.substring(1)];
-            if (desc) {
-                helpMsg += `${cmd}：${desc}\n`;
-            }
-        }
+        const page = toolkitPage(!isPrivate);
+        let helpMsg = `${page.text}\n`;
         for (const cmd of ENV.CONFIG.customCommands) {
             if (cmd.enabled && cmd.description) {
                 helpMsg += `${cmd.command}：${cmd.description}\n`;
@@ -92,14 +81,8 @@ export class HelpCommandHandler implements CommandHandler {
                 helpMsg += `${plugin.command}：${plugin.description}\n`;
             }
         }
-        if (isPrivate && ENV.DATABASE.list) {
-            helpMsg += '\nKho IPA\nGõ /ipa hoặc bấm Lấy File IPA dưới lời chào /start, rồi chạm vào tên file.';
-            if (isOwner) {
-                helpMsg += '\nĐể thêm file, gửi hoặc chuyển tiếp tệp .ipa vào chat riêng này.';
-            }
-        }
-        if (ENV.DATABASE.list) {
-            helpMsg += `\n\nQuản lý nhóm (gửi lệnh trong nhóm Telegram)\n${GROUP_MANAGEMENT_HELP}`;
+        if (isOwner && ENV.DATABASE?.list) {
+            helpMsg += '\nĐể thêm file IPA, gửi hoặc chuyển tiếp tệp .ipa vào chat riêng này.';
         }
         if (isOwner) {
             helpMsg += [
@@ -109,12 +92,14 @@ export class HelpCommandHandler implements CommandHandler {
                 '/setenv settings.startMessage=<lời chào> — Đổi lời chào /start',
                 '/setenv settings.systemInitMessage=<hướng dẫn> — Đổi cách AI trả lời',
                 '/setenv settings.assistantPersona=<tính cách> — Đổi giọng trò chuyện của bot',
-                '/setenv settings.donateMomoUrl=<link MoMo> — Đặt link ủng hộ',
-                '/setenv settings.donatePayPalUrl=<link PayPal> — Đặt link ủng hộ',
-                '/dangkenh @tenkenh <nội dung> — Đăng bài vào kênh',
             ].join('\n');
         }
-        return sender.sendPlainText(helpMsg);
+        return sender.sendRawMessage({
+            chat_id: message.chat.id,
+            message_thread_id: message.message_thread_id,
+            text: helpMsg,
+            reply_markup: page.reply_markup,
+        });
     };
 }
 

@@ -2,6 +2,7 @@ import type * as Telegram from 'telegram-bot-api-types';
 import type { UpdateHandler } from './types';
 import { ENV } from '@chatgpt-telegram-workers/config';
 import { configureTelegram, Update2MessageHandler } from '@chatgpt-telegram-workers/telegram';
+import { isGroupChat } from '../auth';
 import { WorkerContext } from '../context';
 import { handleIpaLibrary } from '../ipa-library';
 import { GroupMention } from './group';
@@ -28,6 +29,12 @@ const SHARE_HANDLER: UpdateHandler[] = [
     // 检查环境是否准备好: DATABASE
     new EnvChecker(),
     { handle: handleIpaLibrary },
+    {
+        async handle({ message }) {
+            const text = (message?.text ?? message?.caption ?? '').trimStart();
+            return message && isGroupChat(message.chat.type) && !text.startsWith('/') ? new Response(null) : null;
+        },
+    },
     // 过滤非白名单用户, 提前过滤减少KV消耗
     new AccessFilter(),
     { handle: handleToolkit },

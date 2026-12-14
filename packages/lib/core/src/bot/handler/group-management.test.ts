@@ -51,7 +51,13 @@ function fixture() {
                 const status = admin ? 'administrator' : banned ? 'kicked' : 'member';
                 return Response.json({
                     ok: true,
-                    result: { status, can_restrict_members: user === ADMIN, can_delete_messages: user === ADMIN },
+                    result: {
+                        status,
+                        can_restrict_members: user === ADMIN,
+                        can_delete_messages: user === ADMIN,
+                        can_manage_tags: user === ADMIN,
+                        tag: user === MEMBER ? 'Thành viên cũ' : undefined,
+                    },
                 });
             }
             if (method === 'banChatMember') {
@@ -145,13 +151,68 @@ it('deletes messages containing terms a group admin has blocked and keeps a mode
     await bot.send('/khoatu quảng cáo', LIMITED_ADMIN);
     expect(bot.reply()).toContain('cần quyền xóa');
     await bot.send('/khoatu quảng cáo', ADMIN);
-    expect(bot.reply()).toContain('Đã chặn');
+    expect(bot.reply()).toContain('vào từ cấm');
     await bot.send('Đây là QUẢNG CÁO.');
     expect(bot.calls.some(call => call.method === 'deleteMessage')).toBe(true);
+    await bot.send('', MEMBER, { caption: 'Tiếp tục quảng cáo ở chú thích.' });
+    expect(bot.calls.filter(call => call.method === 'deleteMessage')).toHaveLength(2);
+    await bot.send('Bài của quản trị viên có từ quảng cáo.', ADMIN);
+    expect(bot.calls.filter(call => call.method === 'deleteMessage')).toHaveLength(2);
     await bot.send('/nhatky', ADMIN);
     expect(bot.reply()).toContain('Lọc từ khóa');
     await bot.send('/mokoatu quảng cáo', ADMIN);
     const deletions = bot.calls.filter(call => call.method === 'deleteMessage').length;
     await bot.send('Lại quảng cáo.');
     expect(bot.calls.filter(call => call.method === 'deleteMessage')).toHaveLength(deletions);
+});
+
+it('runs individual member and message actions only with the corresponding Telegram permissions', async () => {
+    const bot = fixture();
+    const reply_to_message = bot.target(MEMBER);
+    await bot.send('/kiemtra', ADMIN, { reply_to_message });
+    expect(bot.reply()).toContain('Thành viên cũ');
+    await bot.send('/settag Review', LIMITED_ADMIN, { reply_to_message });
+    expect(bot.reply()).toContain('quyền Quản lý tag');
+    await bot.send('/settag 📱', ADMIN, { reply_to_message });
+    expect(bot.reply()).toContain('tối đa 16 ký tự');
+    expect(bot.calls.some(call => call.method === 'setChatMemberTag')).toBe(false);
+    await bot.send('/settag Review', ADMIN, { reply_to_message });
+    await bot.send('/xoatag', ADMIN, { reply_to_message });
+    expect(bot.calls.filter(call => call.method === 'setChatMemberTag').map(call => call.payload)).toEqual([
+        { chat_id: GROUP, user_id: MEMBER, tag: 'Review' },
+        { chat_id: GROUP, user_id: MEMBER, tag: '' },
+    ]);
+    await bot.send('/kick', ADMIN, { reply_to_message });
+    expect(bot.calls.find(call => call.method === 'unbanChatMember')?.payload).toEqual({
+        chat_id: GROUP,
+        user_id: MEMBER,
+        only_if_banned: false,
+    });
+    await bot.send('/xoa', MEMBER, { reply_to_message });
+    expect(bot.calls.some(call => call.method === 'deleteMessage')).toBe(false);
+    await bot.send('/xoa', ADMIN, { reply_to_message });
+    expect(bot.calls.find(call => call.method === 'deleteMessage')?.payload).toEqual({
+        chat_id: GROUP,
+        message_id: reply_to_message.message_id,
+    });
+});
+
+it('copies a video only after an admin explicitly replies and keeps it in the same topic', async () => {
+    const bot = fixture();
+    const video = {
+        ...bot.target(MEMBER),
+        video: { file_id: 'fake-video', file_unique_id: 'test', width: 320, height: 240, duration: 6 },
+    };
+    await bot.send('/video', MEMBER, { reply_to_message: video });
+    await bot.send('/video', ADMIN, { reply_to_message: { ...video, has_protected_content: true } });
+    expect(bot.calls.some(call => call.method === 'copyMessage')).toBe(false);
+    expect(bot.reply()).toContain('bảo vệ nội dung');
+    await bot.send('/video Video cho nhóm', ADMIN, { reply_to_message: video, message_thread_id: 12 });
+    expect(bot.calls.find(call => call.method === 'copyMessage')?.payload).toEqual({
+        chat_id: GROUP,
+        from_chat_id: GROUP,
+        message_id: video.message_id,
+        message_thread_id: 12,
+        caption: 'Video cho nhóm',
+    });
 });

@@ -263,13 +263,13 @@ async function run(): Promise<void> {
             s.expectEq('original status preserved', svc.headers.get('Original-Status'), '500');
             s.expect('rewritten response keeps content-type', !!svc.headers.get('content-type'));
 
-            // 未开启的群(不在白名单)→ 拒绝
+            // Ordinary group conversation stays quiet even outside the allowlist.
             telegram.reset();
             await botClient.sendUpdate(
                 mentionMessage({ chatId: GROUP_ID, chatType: 'supergroup', userId: 5, text: 'hey' }),
                 SECRET_TOKEN,
             );
-            s.expectIncludes('non-whitelisted group rejected', telegram.lastText(GROUP_ID), 'white list');
+            s.expectEq('ordinary unlisted group message ignored', telegram.sentFor(GROUP_ID).length, 0);
             s.finish();
         }
 
@@ -322,7 +322,7 @@ async function run(): Promise<void> {
             await botClient.sendUpdate(textMessage({ chatId, userId: WHITELIST_USER, text: '/help' }), SECRET_TOKEN);
             const helpText = telegram.lastText(chatId);
             s.expectIncludes('help lists /new', helpText, '/new');
-            s.expectIncludes('help lists /img', helpText, '/img');
+            s.expectIncludes('help points administrators to group commands', helpText, '/quanlynhom');
 
             // /system(特权命令,ADMIN_ID 私聊可用)
             telegram.reset();
@@ -435,19 +435,15 @@ async function run(): Promise<void> {
             );
             s.expectEq('group message without mention ignored', telegram.sentFor(GROUP_ID).length, 0);
 
-            // 带 @bot 的群消息 → 响应,且去除 @mention
+            // Mentions in normal group conversation do not start an AI request.
             telegram.reset();
             llm.reset();
             await botClient.sendUpdate(
                 mentionMessage({ chatId: GROUP_ID, chatType: 'supergroup', userId: ADMIN_ID, text: 'what is up' }),
                 SECRET_TOKEN,
             );
-            s.expect('group message with mention answered', telegram.sentFor(GROUP_ID).length >= 1);
-            const requested = JSON.stringify(llm.lastChatRequest()?.messages ?? []);
-            s.expect(
-                'mention stripped from prompt',
-                requested.includes('what is up') && !requested.includes('@e2e_bot'),
-            );
+            s.expectEq('group message with mention ignored', telegram.sentFor(GROUP_ID).length, 0);
+            s.expect('group chat does not call AI', llm.lastChatRequest() === undefined);
 
             // 群组内的 @bot 命令(如 /new@e2e_bot)→ 按命令处理
             telegram.reset();
@@ -457,7 +453,7 @@ async function run(): Promise<void> {
             );
             s.expect('group /new@bot answered', telegram.sentFor(GROUP_ID).length >= 1);
 
-            // 回复 bot 的消息 → 即使没有 @ 也响应(bot id 来自 token 前缀)
+            // Replies stay quiet unless they contain a supported command.
             telegram.reset();
             const botId = Number.parseInt(BOT_TOKEN.split(':')[0]);
             await botClient.sendUpdate(
@@ -476,7 +472,7 @@ async function run(): Promise<void> {
                 }),
                 SECRET_TOKEN,
             );
-            s.expect('reply-to-bot answered', telegram.sentFor(GROUP_ID).length >= 1);
+            s.expectEq('ordinary reply to bot ignored', telegram.sentFor(GROUP_ID).length, 0);
             s.finish();
         }
 
@@ -895,10 +891,14 @@ async function run(): Promise<void> {
             );
             s.expectIncludes('an unlisted private visitor gets an AI reply', telegram.lastText(visitor), LLM_REPLY);
             await botClient.sendUpdate(
-                mentionMessage({ chatId: GROUP_ID, chatType: 'supergroup', userId: visitor, text: 'Xin chào' }),
+                textMessage({ chatId: GROUP_ID, chatType: 'supergroup', userId: visitor, text: '/getid' }),
                 SECRET_TOKEN,
             );
-            s.expectIncludes('a member of an unlisted group gets an AI reply', telegram.lastText(GROUP_ID), LLM_REPLY);
+            s.expectIncludes(
+                'a member of an unlisted group can run the ID command',
+                telegram.lastText(GROUP_ID),
+                String(GROUP_ID),
+            );
             await botClient.sendUpdate(
                 callbackQuery({ data: 'm:0:0', userId: visitor, chatId: visitor, messageId: 5432 }),
                 SECRET_TOKEN,

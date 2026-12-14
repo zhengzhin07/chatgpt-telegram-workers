@@ -451,6 +451,14 @@ export class CommandHandler implements MessageHandler {
 
 export class ChatHandler implements MessageHandler {
     handle = async (message: Telegram.Message, context: WorkerContext): Promise<Response | null> => {
+        if (isGroupChat(message.chat.type)) {
+            return null;
+        }
+        if ((message.text ?? message.caption ?? '').trimStart().startsWith('/')) {
+            return MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message).sendPlainText(
+                'Gõ /help để xem các lệnh hiện có của bot.',
+            );
+        }
         const params = await extractUserMessageItem(message, context);
         return chatWithMessage(message, params, context, null);
     };
