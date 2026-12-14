@@ -8,9 +8,9 @@ import { ENV } from '@chatgpt-telegram-workers/config';
 import { createTelegramBotAPI, MessageSender } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat } from '../auth';
 import { loadChatRoleWithContext } from '../command/auth';
+import { privateStartMessage } from '../command/start-message';
 import { chatWithMessage, extractUserMessageItem } from '../chat';
 import { handleCommandMessage } from '../command';
-import { isPublicShopCommand, privateStartMessage } from '../shop';
 
 /**
  * Telegram 服务消息字段:入群/退群/改标题/置顶/建群/话题/视频聊天等。
@@ -118,9 +118,6 @@ export class AccessFilter implements UpdateHandler {
                 return null;
             }
             const messageText = update.message?.text?.trim() || '';
-            if (ENV.DATABASE.list && isPublicShopCommand(messageText)) {
-                return null;
-            }
             if (/^\/start(?:\s|$)/.test(messageText)) {
                 return sender.sendRawMessage({ chat_id: chatID, ...privateStartMessage('Chào bạn!') });
             }

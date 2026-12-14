@@ -7,9 +7,10 @@ import { ENV } from '@chatgpt-telegram-workers/config';
 import { createTelegramBotAPI, MessageSender } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat, TELEGRAM_AUTH_CHECKER } from '../auth';
 import { chatWithMessage } from '../chat';
+import { GROUP_MANAGEMENT_HELP } from '../handler/group-management';
 import { agentSummary, currentProvider, providerKeyboard, providerPage } from '../handler/handlers';
-import { privateStartMessage, SHOP_ADMIN_HELP, SHOP_HELP } from '../shop';
 import { MENU_COMMANDS } from './menu-commands';
+import { privateStartMessage } from './start-message';
 
 /** 把文本中的 HTML 特殊字符转义,避免插入 <pre> 时破坏标记 */
 function escapeHtml(text: string): string {
@@ -67,7 +68,12 @@ export class HelpCommandHandler implements CommandHandler {
     scopes = ['all_private_chats', 'all_chat_administrators'];
     handle = async (message: Telegram.Message, subcommand: string, context: WorkerContext): Promise<Response> => {
         const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
+        const isPrivate = message.chat.type === 'private';
+        const isOwner = isPrivate && String(message.from?.id) === ENV.ADMIN_ID;
         let helpMsg = `${ENV.I18N.command.help.summary}\n`;
+        if (isPrivate) {
+            helpMsg += '/start — Mở lời chào và các nút của bot\n';
+        }
         for (const cmd of MENU_COMMANDS) {
             const desc = ENV.I18N.command.help[cmd.substring(1)];
             if (desc) {
@@ -84,11 +90,23 @@ export class HelpCommandHandler implements CommandHandler {
                 helpMsg += `${plugin.command}：${plugin.description}\n`;
             }
         }
-        if (message.chat.type === 'private' && ENV.DATABASE.list) {
-            helpMsg += `\n${SHOP_HELP}\n`;
-            if (String(message.from?.id) === ENV.ADMIN_ID) {
-                helpMsg += SHOP_ADMIN_HELP;
+        if (isPrivate && ENV.DATABASE.list) {
+            helpMsg += '\nKho IPA\nBấm Lấy File IPA dưới lời chào /start, rồi chạm vào tên file.';
+            if (isOwner) {
+                helpMsg += '\nĐể thêm file, gửi hoặc chuyển tiếp tệp .ipa vào chat riêng này.';
             }
+        }
+        if (ENV.DATABASE.list) {
+            helpMsg += `\n\nQuản lý nhóm (gửi lệnh trong nhóm Telegram)\n${GROUP_MANAGEMENT_HELP}`;
+        }
+        if (isOwner) {
+            helpMsg += [
+                '',
+                '',
+                'Cài đặt của chủ bot',
+                '/setenv settings.startMessage=<lời chào> — Đổi lời chào /start',
+                '/setenv settings.systemInitMessage=<hướng dẫn> — Đổi cách AI trả lời',
+            ].join('\n');
         }
         return sender.sendPlainText(helpMsg);
     };

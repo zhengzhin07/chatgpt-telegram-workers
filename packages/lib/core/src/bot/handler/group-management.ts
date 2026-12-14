@@ -22,10 +22,11 @@ const commands = new Set([
 const restrictionCommands = new Set(['ban', 'unban', 'mute', 'unmute']);
 const keywordCache = new Map<string, { expiresAt: number; keys: string[] }>();
 
-const help = [
+export const GROUP_MANAGEMENT_HELP = [
     '/noiquy — Xem nội quy',
     '',
     'Dành cho quản trị viên',
+    '/quanlynhom bat — Bật quản lý nhóm',
     '/datnoiquy <nội dung> — Đặt nội quy',
     '/datchao <lời chào> — Có thể dùng {ten}, {nhom}. Gửi /datchao tat để tắt.',
     '/tukhoa <từ khóa> | <câu trả lời> — Đặt câu trả lời tự động',
@@ -255,7 +256,7 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
             return sender.sendPlainText(rules || 'Nhóm chưa có nội quy.');
         }
         if (command === 'quanlynhom' && !args) {
-            return sender.sendPlainText(enabled ? help : 'Gửi /quanlynhom bat để bật quản lý nhóm.');
+            return sender.sendPlainText(enabled ? GROUP_MANAGEMENT_HELP : 'Gửi /quanlynhom bat để bật quản lý nhóm.');
         }
         const caller = message.from;
         if (!caller || caller.is_bot || message.sender_chat) {
@@ -272,7 +273,7 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
             case 'quanlynhom':
                 if (args === 'bat') {
                     await ENV.DATABASE.put(`${prefix}enabled`, '1');
-                    return sender.sendPlainText(`Đã bật quản lý nhóm.\n\n${help}`);
+                    return sender.sendPlainText(`Đã bật quản lý nhóm.\n\n${GROUP_MANAGEMENT_HELP}`);
                 }
                 if (args === 'tat') {
                     await ENV.DATABASE.delete(`${prefix}enabled`);

@@ -80,6 +80,7 @@ it('shows the Start button publicly and lists and sends IPA files uploaded by th
     const libraryKeys = () => [...bot.entries.keys()].filter(key => key.startsWith('ipa:library:'));
     for (const user of [ADMIN, VISITOR]) {
         await bot.send(user, { text: '/start' });
+        expect(bot.last()?.params.text).toBe('Mình là vợ zhengzhin, mình có thể giúp gì cho bạn 🥰');
         expect(bot.last()?.params.reply_markup).toMatchObject({
             inline_keyboard: [[{ text: 'Lấy File IPA', callback_data: 'ipa:open' }]],
         });
@@ -99,6 +100,38 @@ it('shows the Start button publicly and lists and sends IPA files uploaded by th
     const button = markup.inline_keyboard[0][0];
     await bot.tap('callback_data' in button ? button.callback_data || '' : '');
     expect(bot.last()).toMatchObject({ method: 'sendDocument', params: { chat_id: VISITOR, document: 'file-1' } });
+});
+
+it('lists the current IPA, welcome and group features in the owner help without sales commands', async () => {
+    const bot = setup();
+    await bot.send(ADMIN, { text: '/help' });
+    const help = bot.last()?.params.text || '';
+    for (const label of [
+        'Lấy File IPA',
+        'gửi hoặc chuyển tiếp tệp .ipa',
+        'settings.startMessage',
+        'settings.systemInitMessage',
+        '/quanlynhom bat',
+        '/quanlynhom tat',
+        '/noiquy',
+        '/datnoiquy',
+        '/datchao',
+        '/tukhoa',
+        '/xoatukhoa',
+        '/canhcao',
+        '/mute',
+        '/unmute',
+        '/ban',
+        '/unban',
+    ]) {
+        expect(help).toContain(label);
+    }
+    expect(help).not.toMatch(/\/(?:sanpham|themsp|ansp|dat)(?=\s|$)/);
+    await bot.send(ADMIN, { text: '/setenv settings.startMessage=Chào mừng bạn!' });
+    await bot.send(VISITOR, { text: '/start demo' });
+    expect(bot.last()?.params.text).toBe('Chào mừng bạn!');
+    await bot.send(ADMIN, { text: '/new' });
+    expect(bot.last()?.params.text).toBe('Đã bắt đầu cuộc trò chuyện mới.');
 });
 
 it('paginates files from multiple KV pages and keeps them available to a private visitor', async () => {
