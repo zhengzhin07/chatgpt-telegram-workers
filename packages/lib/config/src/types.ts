@@ -15,6 +15,7 @@ export interface AppSettings {
     defaultParseMode: string;
     /** 全局 system 初始化消息 */
     systemInitMessage: string | null;
+    assistantPersona: string;
     streamMode: boolean;
     chatCompleteApiTimeout: number;
     /** 单次回复的最大输出 token 数(0 表示用协议默认值) */

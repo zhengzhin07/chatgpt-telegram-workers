@@ -20,6 +20,13 @@ export function chatAbortSignal(settings: AppSettings): { signal?: AbortSignal; 
     return { signal: controller.signal, clear: () => clearTimeout(timer) };
 }
 
+export function chatSystemMessage(settings: AppSettings): string | undefined {
+    return (
+        [settings.systemInitMessage?.trim(), settings.assistantPersona?.trim()].filter(Boolean).join('\n\n') ||
+        undefined
+    );
+}
+
 /** 从 provider.options 读取 API Key 的自定义请求头名(Azure 用 `api-key`) */
 function apiKeyHeader(provider: ChatProviderConfig): string | undefined {
     const value = provider.options?.apiKeyHeader;
@@ -53,7 +60,7 @@ export function createChatAgent(
             const { signal, clear } = chatAbortSignal(settings);
             const options: CompletionOptions = {
                 model: provider.model,
-                system: settings.systemInitMessage || undefined,
+                system: chatSystemMessage(settings),
                 messages,
                 signal,
                 ...(settings.maxOutputTokens > 0 ? { maxTokens: settings.maxOutputTokens } : {}),

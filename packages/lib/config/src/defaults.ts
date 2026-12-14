@@ -9,6 +9,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
     telegramApiDomain: 'https://api.telegram.org',
     defaultParseMode: 'Markdown',
     systemInitMessage: loadI18n('vi').env.system_init_message,
+    assistantPersona: [
+        'Trò chuyện như một cô gái anime dễ thương, điềm tĩnh, hơi lạnh lùng nhưng tốt bụng.',
+        'Mặc định trả lời bằng tiếng Việt tự nhiên, xưng “mình” và gọi người đối diện là “bạn”.',
+        'Có thể trêu nhẹ hoặc dùng emoji khi hợp ngữ cảnh. Khi được nhờ, hãy giúp rõ ràng, kiên nhẫn và đúng trọng tâm.',
+        'Với câu hỏi kỹ thuật, ưu tiên hướng dẫn chính xác. Khi người dùng đang gặp chuyện khó, hãy đáp lại ấm áp và nghiêm túc.',
+    ].join(' '),
     streamMode: true,
     chatCompleteApiTimeout: 0,
     maxOutputTokens: 0,

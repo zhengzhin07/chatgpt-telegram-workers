@@ -3,7 +3,7 @@ import type { AppSettings, ChatProviderConfig, ImageProviderConfig } from '@chat
 import type { ChatAgent, ImageAgent } from './types';
 import { createClient, createImageClient, workersCredentials } from '@chatgpt-telegram-workers/ai';
 import { ENV } from '@chatgpt-telegram-workers/config';
-import { chatAbortSignal } from './providers';
+import { chatAbortSignal, chatSystemMessage } from './providers';
 import { consumeTextStream } from './stream';
 
 /** 传输细节全在 ai 包;这里只负责取绑定/凭据并套用 agent 的流式策略 */
@@ -26,7 +26,7 @@ export function createWorkersChat(provider: ChatProviderConfig, settings: AppSet
             const { signal, clear } = chatAbortSignal(settings);
             const options: CompletionOptions = {
                 model: provider.model,
-                system: settings.systemInitMessage || undefined,
+                system: chatSystemMessage(settings),
                 messages,
                 signal,
                 ...(settings.maxOutputTokens > 0 ? { maxTokens: settings.maxOutputTokens } : {}),

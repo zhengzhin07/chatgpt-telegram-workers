@@ -106,6 +106,7 @@ export class HelpCommandHandler implements CommandHandler {
                 'Cài đặt của chủ bot',
                 '/setenv settings.startMessage=<lời chào> — Đổi lời chào /start',
                 '/setenv settings.systemInitMessage=<hướng dẫn> — Đổi cách AI trả lời',
+                '/setenv settings.assistantPersona=<tính cách> — Đổi giọng trò chuyện của bot',
             ].join('\n');
         }
         return sender.sendPlainText(helpMsg);

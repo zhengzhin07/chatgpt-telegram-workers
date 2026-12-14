@@ -28,6 +28,45 @@ describe('protocols', () => {
 });
 
 describe('buildChatAgents', () => {
+    it('adds the Vietnamese persona to the existing instructions for HTTP and Workers chat providers', async () => {
+        const previous = ENV.AI_BINDING;
+        const run = vi.fn(async (_model: string, _body: { messages: { role: string; content: string }[] }) => ({
+            response: 'Được rồi, mình giúp nhé.',
+        }));
+        const fetchChat = vi.fn(async (_url: string, _request: RequestInit) =>
+            Response.json({ choices: [{ message: { content: 'Được rồi, mình giúp nhé.' } }] }),
+        );
+        ENV.AI_BINDING = { run: run as unknown as NonNullable<typeof ENV.AI_BINDING>['run'] };
+        vi.stubGlobal('fetch', fetchChat);
+        try {
+            const cfg = config({
+                settings: { systemInitMessage: 'Hãy giải thích rõ từng bước.' },
+                chatProviders: [
+                    { id: 'http', protocol: 'chat-completions', model: 'test', apiKey: 'test' },
+                    { id: 'cloudflare', protocol: 'workers', model: '@cf/google/gemma-4-26b-a4b-it' },
+                ],
+            });
+            const agents = buildChatAgents(cfg);
+            expect(agents).toHaveLength(2);
+            for (const agent of agents) {
+                await expect(agent.chat([{ role: 'user', content: 'Chào bạn' }], null)).resolves.toContain('mình giúp');
+            }
+            const httpMessages = JSON.parse(String(fetchChat.mock.calls[0][1].body)).messages;
+            const workersMessages = run.mock.calls[0][1].messages;
+            for (const messages of [httpMessages, workersMessages]) {
+                expect(messages[0]).toMatchObject({
+                    role: 'system',
+                    content: expect.stringContaining('Hãy giải thích rõ từng bước.'),
+                });
+                expect(messages[0].content).toContain('hơi lạnh lùng nhưng tốt bụng');
+                expect(messages[0].content).toContain('tiếng Việt tự nhiên');
+            }
+        } finally {
+            ENV.AI_BINDING = previous;
+            vi.unstubAllGlobals();
+        }
+    });
+
     it('builds agents only for enabled providers', () => {
         const agents = buildChatAgents(
             config({
