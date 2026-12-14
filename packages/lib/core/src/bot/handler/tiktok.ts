@@ -21,6 +21,9 @@ interface TikTokPost {
     privateItem?: boolean;
     secret?: boolean;
     forFriend?: boolean;
+    isProhibited?: boolean;
+    takeDown?: number | boolean;
+    item_control?: { can_repost?: boolean };
     imagePost?: unknown;
     author?: { uniqueId?: string; nickname?: string };
     video?: { downloadAddr?: string; download?: { url?: string }; duration?: number };
@@ -125,7 +128,15 @@ function readPost(html: string, id: string): TikTokPost | undefined {
             };
             const detail = data.__DEFAULT_SCOPE__?.['webapp.video-detail'];
             const post = detail ? (detail.statusCode ? undefined : detail.itemInfo?.itemStruct) : data.ItemModule?.[id];
-            if (post?.id === id && !post.privateItem && !post.secret && !post.forFriend && !post.imagePost) {
+            if (
+                post?.id === id &&
+                !post.privateItem &&
+                !post.secret &&
+                !post.forFriend &&
+                !post.isProhibited &&
+                !post.takeDown &&
+                !post.imagePost
+            ) {
                 return post;
             }
         } catch {
@@ -190,20 +201,7 @@ async function download(source: URL, id: string, pageUrl: URL, allowMedia = isVi
     return video;
 }
 
-async function downloadPublicVideo(source: string, id: string, pageUrl: URL): Promise<File> {
-    const official = new URL(source);
-    if (!isVideoCdn(official)) {
-        throw new Error('TikTok did not publish a recognized download URL');
-    }
-    try {
-        return await download(official, id, pageUrl);
-    } catch (error) {
-        if (error instanceof FileTooLarge) {
-            throw error;
-        }
-    }
-
-    // Ask the backup provider only after TikTok has published a download for this post.
+async function downloadBackupVideo(id: string, pageUrl: URL): Promise<File> {
     const endpoint = new URL('/api/', BACKUP_ORIGIN);
     endpoint.searchParams.set('url', pageUrl.href);
     const response = await fetch(endpoint.href, {
@@ -226,6 +224,26 @@ async function downloadPublicVideo(source: string, id: string, pageUrl: URL): Pr
         throw new FileTooLarge();
     }
     return download(new URL(result.data.wmplay, BACKUP_ORIGIN), id, pageUrl, backupMedia);
+}
+
+async function downloadPublicVideo(post: TikTokPost, id: string, pageUrl: URL): Promise<File | undefined> {
+    const source = post.video?.downloadAddr || post.video?.download?.url;
+    const official = typeof source === 'string' ? URL.parse(source) : null;
+    if (official && isVideoCdn(official)) {
+        try {
+            return await download(official, id, pageUrl);
+        } catch (error) {
+            if (error instanceof FileTooLarge) {
+                throw error;
+            }
+        }
+        return downloadBackupVideo(id, pageUrl);
+    }
+    // Some public posts allow reposting but omit a download URL in their page data.
+    if (post.item_control?.can_repost === true) {
+        return downloadBackupVideo(id, pageUrl);
+    }
+    return undefined;
 }
 
 export async function handleTikTok({ message }: Telegram.Update, context: WorkerContext): Promise<Response | null> {
@@ -275,9 +293,8 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
             if (typeof author === 'string' && /^[\w.]{1,50}$/.test(author)) {
                 source = new URL(`/@${author}/video/${id}`, ORIGIN);
             }
-            const publicDownload = post?.video?.downloadAddr || post?.video?.download?.url;
-            if (!video && typeof publicDownload === 'string' && publicDownload) {
-                video = await downloadPublicVideo(publicDownload, id, source);
+            if (!video && post) {
+                video = await downloadPublicVideo(post, id, source);
             }
         } else {
             await response.body?.cancel();

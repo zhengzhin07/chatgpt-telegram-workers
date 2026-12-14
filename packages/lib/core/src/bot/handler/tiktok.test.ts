@@ -194,6 +194,22 @@ it('posts the watermarked video when the public TikTok download is denied by its
     expect(String((bot.telegram[0].body as FormData).get('caption'))).toContain(PAGE);
 });
 
+it('posts a watermarked video from a short link when TikTok allows reposting but omits its download URL', async () => {
+    const bot = fixture(url => {
+        if (url === SHORT) return new Response(null, { status: 301, headers: { Location: PAGE } });
+        if (url === PAGE) return page({ item_control: { can_repost: true } }, '');
+        if (url === BACKUP) return Response.json({ code: 0, data: { id: ID, wmplay: BACKUP_CDN } });
+        expect(url).toBe(BACKUP_CDN);
+        return new Response(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 0, 0, 0, 0]), {
+            headers: { 'Content-Type': 'video/mp4' },
+        });
+    });
+    await bot.send(SHORT);
+    expect(bot.requests).toEqual([SHORT, PAGE, BACKUP, BACKUP_CDN]);
+    expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo']);
+    expect(String((bot.telegram[0].body as FormData).get('caption'))).toContain(PAGE);
+});
+
 it('does not send another video when the backup provider returns a different video ID', async () => {
     const bot = fixture(url => {
         if (url === PAGE) return page();
@@ -232,7 +248,7 @@ it('ignores links from other members and never follows a redirect outside of Tik
 });
 
 it('skips private posts and bounds video size before uploading', async () => {
-    const privatePage = fixture(() => page({ privateItem: true }));
+    const privatePage = fixture(() => page({ privateItem: true, item_control: { can_repost: true } }));
     await privatePage.send(PAGE);
     expect(privatePage.requests).toEqual([PAGE]);
     expect(privatePage.telegram[0].body).toMatchObject({ text: expect.not.stringContaining('Tác giả thử') });
