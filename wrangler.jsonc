@@ -22,8 +22,6 @@
 
     // Never delete dashboard variables on deploy (secrets are always preserved).
     "keep_vars": true,
-    // Publish and verify Telegram's command menus after deployment or a configuration update.
-    "triggers": { "crons": ["*/2 * * * *"] },
 
     // Workers AI binding, used by the `workers` API format in the admin panel.
     // Declared here rather than added in the dashboard: `wrangler deploy` reconciles

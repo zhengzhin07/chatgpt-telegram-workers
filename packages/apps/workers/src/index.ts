@@ -10,7 +10,34 @@ const app = createApp({
     },
 });
 
+let menuSyncActive = false;
+let nextMenuCheck = 0;
+
+async function syncMenuOnStatusPage(env: unknown): Promise<void> {
+    menuSyncActive = true;
+    try {
+        await app.syncCommandMenus(env);
+    } catch {
+        console.warn('Could not synchronize Telegram command menus');
+    } finally {
+        menuSyncActive = false;
+        nextMenuCheck = Date.now() + 60_000;
+    }
+}
+
 export default {
-    fetch: app.fetch,
-    scheduled: (_event: unknown, env: unknown) => app.syncCommandMenus(env),
+    async fetch(request: Request, env: unknown, ctx: { waitUntil(promise: Promise<unknown>): void }) {
+        const response = await app.fetch(request, env);
+        // Reconcile the configured bot's menu on the status page after a release.
+        // The request cannot supply any registration settings.
+        if (
+            request.method === 'GET' &&
+            new URL(request.url).pathname === '/' &&
+            !menuSyncActive &&
+            Date.now() >= nextMenuCheck
+        ) {
+            ctx.waitUntil(syncMenuOnStatusPage(env));
+        }
+        return response;
+    },
 };
