@@ -44,7 +44,10 @@ export interface KVNamespaceBinding {
         prefix: string;
         cursor?: string;
     }) => Promise<
-        { keys: { metadata?: unknown }[] } & ({ list_complete: true } | { list_complete: false; cursor: string })
+        { keys: { name: string; metadata?: unknown }[] } & (
+            | { list_complete: true }
+            | { list_complete: false; cursor: string }
+        )
     >;
 }
 

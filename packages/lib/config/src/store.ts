@@ -64,6 +64,10 @@ function normalizeSettings(raw: unknown): AppSettings {
     if (settings.telegramImageTransferMode !== 'url' && settings.telegramImageTransferMode !== 'base64') {
         settings.telegramImageTransferMode = DEFAULT_SETTINGS.telegramImageTransferMode;
     }
+    // Migrate the inherited storefront locale to its new Vietnamese default.
+    if (settings.language.toLowerCase() === 'zh-cn') {
+        settings.language = DEFAULT_SETTINGS.language;
+    }
     return settings;
 }
 

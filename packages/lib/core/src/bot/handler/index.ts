@@ -4,6 +4,7 @@ import { ENV } from '@chatgpt-telegram-workers/config';
 import { configureTelegram, Update2MessageHandler } from '@chatgpt-telegram-workers/telegram';
 import { WorkerContext } from '../context';
 import { GroupMention } from './group';
+import { handleGroupManagement } from './group-management';
 import {
     AccessFilter,
     CallbackQueryHandler,
@@ -18,6 +19,8 @@ import {
 
 // 消息处理中间件
 const SHARE_HANDLER: UpdateHandler[] = [
+    // Group management handles opt-in welcome events and commands even when group AI is restricted.
+    { handle: handleGroupManagement },
     // 服务消息(入群/退群/置顶等)不是用户输入,最先忽略,避免被白名单等中间件误回复
     new ServiceMessageFilter(),
     // 检查环境是否准备好: DATABASE

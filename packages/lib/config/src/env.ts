@@ -32,8 +32,8 @@ class Environment {
     DATABASE: KVNamespaceBinding = null as any;
 
     // -- 运行时 --
-    I18N: I18n = loadI18n();
     CONFIG: AppConfig = cloneDefaultConfig();
+    I18N: I18n = loadI18n(this.CONFIG.settings.language);
     CUSTOM_MESSAGE_RENDER: CustomMessageRender | null = null;
 
     private store: ConfigStore | null = null;

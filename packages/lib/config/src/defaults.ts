@@ -1,12 +1,13 @@
 import type { AppConfig, AppSettings } from './types';
+import { loadI18n } from '@chatgpt-telegram-workers/i18n';
 
 export const DEFAULT_SETTINGS: AppSettings = {
-    language: 'zh-cn',
+    language: 'vi',
     updateBranch: 'master',
     publicBaseUrl: '',
     telegramApiDomain: 'https://api.telegram.org',
     defaultParseMode: 'Markdown',
-    systemInitMessage: null,
+    systemInitMessage: loadI18n('vi').env.system_init_message,
     streamMode: true,
     chatCompleteApiTimeout: 0,
     maxOutputTokens: 0,

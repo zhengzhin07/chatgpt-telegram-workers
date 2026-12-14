@@ -48,7 +48,13 @@ const GROUPS: GroupDef[] = [
 const FIELDS: FieldDef[] = [
     { key: 'publicBaseUrl', label: 'Public Base URL', type: 'text', group: 'general' },
     { key: 'systemInitMessage', label: 'System Prompt', type: 'textarea', group: 'general' },
-    { key: 'language', label: 'Language', type: 'select', options: ['zh-cn', 'zh-hant', 'en', 'pt'], group: 'general' },
+    {
+        key: 'language',
+        label: 'Language',
+        type: 'select',
+        options: ['vi', 'zh-cn', 'zh-hant', 'en', 'pt'],
+        group: 'general',
+    },
     { key: 'updateBranch', label: 'Update Branch', type: 'text', group: 'general' },
 
     { key: 'streamMode', label: 'Stream Mode', type: 'boolean', group: 'chat' },

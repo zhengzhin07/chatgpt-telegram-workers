@@ -1,0 +1,128 @@
+import type { KVNamespaceBinding } from '@chatgpt-telegram-workers/config';
+import type * as Telegram from 'telegram-bot-api-types';
+import { ENV } from '@chatgpt-telegram-workers/config';
+import { afterEach, expect, it, vi } from 'vitest';
+import { handleUpdate } from './index';
+
+const TOKEN = '123:TEST';
+const GROUP = -100123;
+const ADMIN = 101;
+const LIMITED_ADMIN = 102;
+const MEMBER = 103;
+const OTHER_ADMIN = 104;
+
+function fixture() {
+    const records = new Map<string, string>([
+        ['config:global', JSON.stringify({ settings: { language: 'zh-cn', systemInitMessage: null } })],
+    ]);
+    const database: KVNamespaceBinding = {
+        async get(key) {
+            return records.get(key) ?? null;
+        },
+        async put(key, value) {
+            records.set(key, value);
+        },
+        async delete(key) {
+            records.delete(key);
+        },
+        async list({ prefix }) {
+            return {
+                keys: [...records.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })),
+                list_complete: true,
+            };
+        },
+    };
+    const calls: { method: string; payload: Record<string, unknown> }[] = [];
+    let banned = false;
+    vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string, init: RequestInit) => {
+            const method = url.split('/').at(-1) || '';
+            const payload = JSON.parse(String(init.body)) as Record<string, unknown>;
+            calls.push({ method, payload });
+            if (method === 'getChatMember') {
+                const user = payload.user_id;
+                const admin = user === ADMIN || user === LIMITED_ADMIN || user === OTHER_ADMIN;
+                const status = admin ? 'administrator' : banned ? 'kicked' : 'member';
+                return Response.json({ ok: true, result: { status, can_restrict_members: user === ADMIN } });
+            }
+            if (method === 'banChatMember') {
+                banned = true;
+            }
+            return Response.json({ ok: true, result: true });
+        }),
+    );
+    ENV.merge({ TELEGRAM_TOKEN: TOKEN, ADMIN_ID: ADMIN, DATABASE: database });
+    const member = (id: number, name = 'Minh'): Telegram.User => ({ id, first_name: name, is_bot: false });
+    const chat: Telegram.Chat = { id: GROUP, title: 'Nhóm thử', type: 'supergroup' };
+    let nextId = 1;
+    return {
+        calls,
+        reply: () => calls.filter(call => call.method === 'sendMessage').at(-1)?.payload.text,
+        async send(text: string, from = MEMBER, data: Partial<Telegram.Message> = {}) {
+            const message_id = nextId++;
+            await ENV.loadConfig(true);
+            await handleUpdate(TOKEN, {
+                update_id: message_id,
+                message: { message_id, date: 1700000000, chat, from: member(from), text, ...data },
+            });
+        },
+        target(id: number): Telegram.Message {
+            return { message_id: 500, date: 1700000000, chat, from: member(id), text: 'Tin nhắn' };
+        },
+        member,
+    };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('isolates Vietnamese rules, welcomes, and contextual keyword replies per opt-in group', async () => {
+    const bot = fixture();
+    await bot.send('/quanlynhom bat');
+    expect(bot.reply()).toContain('dành cho quản trị viên');
+    await bot.send('/quanlynhom bat', ADMIN);
+    expect(bot.reply()).toContain('Đã bật quản lý nhóm');
+    expect(ENV.I18N.command.new.new_chat_start).toContain('cuộc trò chuyện mới');
+    expect(ENV.CONFIG.settings.systemInitMessage).toContain('tiếng Việt');
+    await bot.send('/datnoiquy Tôn trọng thành viên khác.', ADMIN);
+    await bot.send('/noiquy');
+    expect(bot.reply()).toBe('Tôn trọng thành viên khác.');
+    await bot.send('/noiquy', MEMBER, { chat: { id: GROUP - 1, title: 'Nhóm khác', type: 'supergroup' } });
+    expect(bot.reply()).toContain('bật tính năng trong nhóm');
+    await bot.send('/datchao Chào {ten} ở {nhom}!', ADMIN);
+    await bot.send('', ADMIN, { new_chat_members: [bot.member(MEMBER, 'Linh')] });
+    expect(bot.reply()).toBe('Chào Linh ở Nhóm thử!');
+    await bot.send('/tukhoa bảng giá | Xem giá trong bot nhé.', ADMIN);
+    await bot.send('Có BẢNG GIÁ không?');
+    expect(bot.reply()).toBe('Xem giá trong bot nhé.');
+    await bot.send('/xoatukhoa bảng giá', ADMIN);
+    const before = bot.calls.length;
+    await bot.send('Có bảng giá không?');
+    expect(bot.calls).toHaveLength(before);
+});
+
+it('counts warnings and limits mute and ban to group admins with restriction rights', async () => {
+    const bot = fixture();
+    await bot.send('/quanlynhom bat', ADMIN);
+    const reply_to_message = bot.target(MEMBER);
+    await bot.send('/ban', LIMITED_ADMIN, { reply_to_message });
+    expect(bot.reply()).toContain('cần quyền hạn chế thành viên');
+    await bot.send('/ban', ADMIN, { reply_to_message: bot.target(OTHER_ADMIN) });
+    expect(bot.reply()).toContain('chỉ áp dụng cho thành viên thường');
+    expect(bot.calls.some(call => call.method === 'banChatMember')).toBe(false);
+    await bot.send('/canhcao Không đúng nội quy', ADMIN, { reply_to_message });
+    await bot.send('/canhcao', ADMIN, { reply_to_message });
+    expect(bot.reply()).toContain('cảnh cáo lần 2');
+    await bot.send('/mute 5', ADMIN, { reply_to_message });
+    await bot.send('/unmute', ADMIN, { reply_to_message });
+    expect(
+        bot.calls.filter(call => call.method === 'restrictChatMember').map(call => call.payload.permissions),
+    ).toEqual([{ can_send_messages: false }, expect.objectContaining({ can_send_messages: true })]);
+    await bot.send('/ban', ADMIN, { reply_to_message });
+    await bot.send(`/unban ${MEMBER}`, ADMIN);
+    expect(bot.calls.find(call => call.method === 'unbanChatMember')?.payload).toMatchObject({
+        chat_id: GROUP,
+        user_id: MEMBER,
+        only_if_banned: true,
+    });
+});

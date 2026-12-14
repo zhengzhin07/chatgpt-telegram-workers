@@ -28,7 +28,9 @@ function setup(allowAllUsers = false) {
             entries.delete(key);
         },
         async list({ prefix }) {
-            const keys = [...entries].filter(([key]) => key.startsWith(prefix)).map(([, entry]) => entry);
+            const keys = [...entries]
+                .filter(([key]) => key.startsWith(prefix))
+                .map(([name, entry]) => ({ name, ...entry }));
             return { keys, list_complete: true };
         },
     };

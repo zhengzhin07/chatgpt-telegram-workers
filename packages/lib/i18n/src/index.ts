@@ -1,5 +1,6 @@
 import en from './en';
 import pt from './pt';
+import vi from './vi';
 import zhHans from './zh-hans';
 import zhHant from './zh-hant';
 
@@ -37,6 +38,9 @@ export interface I18n {
 
 export function loadI18n(lang?: string): I18n {
     switch (lang?.toLowerCase()) {
+        case 'vi':
+        case 'vi-vn':
+            return vi;
         case 'cn':
         case 'zh-cn':
         case 'zh-hans':
