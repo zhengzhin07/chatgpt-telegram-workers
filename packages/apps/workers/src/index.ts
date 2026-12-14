@@ -1,5 +1,8 @@
 import { createApp, ENV } from '@chatgpt-telegram-workers/core';
+import { botGroupServices } from './bot-group-services';
 import { enablePublicAccessOnce } from './public-access';
+
+export { GroupMemberDirectory, GroupReplyExpiry } from './bot-group-services';
 
 /**
  * Cloudflare Workers 入口:最小依赖、自包含单文件。
@@ -29,7 +32,7 @@ async function syncMenuOnStatusPage(env: unknown): Promise<void> {
 
 export default {
     async fetch(request: Request, env: unknown, ctx: { waitUntil(promise: Promise<unknown>): void }) {
-        const response = await app.fetch(request, env, task => ctx.waitUntil(task));
+        const response = await app.fetch(request, env, task => ctx.waitUntil(task), botGroupServices(env));
         // Reconcile the configured bot's menu on the status page after a release.
         // The request cannot supply any registration settings.
         if (

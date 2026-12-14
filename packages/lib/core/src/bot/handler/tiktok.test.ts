@@ -1,6 +1,7 @@
 import type * as Telegram from 'telegram-bot-api-types';
 import { ENV, GLOBAL_CONFIG_KEY } from '@chatgpt-telegram-workers/config';
 import { afterEach, expect, it, vi } from 'vitest';
+import type { BotUpdateServices, WaitUntil } from '../context';
 import { handleUpdate } from './index';
 
 const TOKEN = '123:TEST';
@@ -68,25 +69,58 @@ function fixture(web: (url: string) => Response) {
     return {
         requests,
         telegram,
-        async send(text: string, userId = OWNER, details: Partial<Telegram.Message> = {}) {
+        async send(
+            text: string,
+            userId = OWNER,
+            details: Partial<Telegram.Message> = {},
+            waitUntil?: WaitUntil,
+            services?: BotUpdateServices,
+        ) {
             await ENV.loadConfig(true);
-            await handleUpdate(TOKEN, {
-                update_id: 1,
-                message: {
-                    message_id: 14,
-                    date: 1_700_000_000,
-                    message_thread_id: 3,
-                    chat: GROUP,
-                    from: { id: userId, is_bot: false, first_name: 'Người gửi' },
-                    text,
-                    ...details,
+            await handleUpdate(
+                TOKEN,
+                {
+                    update_id: 1,
+                    message: {
+                        message_id: 14,
+                        date: 1_700_000_000,
+                        message_thread_id: 3,
+                        chat: GROUP,
+                        from: { id: userId, is_bot: false, first_name: 'Người gửi' },
+                        text,
+                        ...details,
+                    },
                 },
-            });
+                waitUntil,
+                services,
+            );
         },
     };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+});
+
+it('schedules TikTok group replies for one minute and leaves private TikTok replies unscheduled', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const now = Date.now();
+    const bot = fixture(() => page({}, ''));
+    const scheduleGroupReplyDeletion = vi.fn(async () => {});
+    const tasks: Promise<unknown>[] = [];
+    const waitUntil: WaitUntil = task => void tasks.push(task);
+    const services = { scheduleGroupReplyDeletion };
+    await bot.send(PAGE, OWNER, {}, waitUntil, services);
+    await bot.send(PAGE, OWNER, { chat: { id: OWNER, type: 'private', first_name: 'Chủ bot' } }, waitUntil, services);
+    await Promise.all(tasks);
+    expect(scheduleGroupReplyDeletion).toHaveBeenCalledExactlyOnceWith({
+        chatId: GROUP.id,
+        messageId: 50,
+        apiDomain: 'https://api.telegram.org',
+        deleteAt: now + 60_000,
+    });
+});
 
 it('resolves a short share link and posts the MP4 with source attribution in the original group topic', async () => {
     const bot = fixture(url => {

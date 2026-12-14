@@ -1,12 +1,24 @@
 import type * as Telegram from 'telegram-bot-api-types';
 import { ENV } from '@chatgpt-telegram-workers/config';
 import { createTelegramBotAPI, MessageSender, type TelegramBotAPI } from '@chatgpt-telegram-workers/telegram';
+import type { GroupMemberDirectory } from './group-member-directory';
 
 export type WaitUntil = (task: Promise<unknown>) => void;
+export interface GroupReplyDeletion {
+    chatId: number;
+    messageId: number;
+    apiDomain: string;
+    deleteAt: number;
+}
+export type ScheduleGroupReplyDeletion = (deletion: GroupReplyDeletion) => Promise<void>;
+export interface BotUpdateServices {
+    scheduleGroupReplyDeletion?: ScheduleGroupReplyDeletion;
+    groupMemberDirectory?: GroupMemberDirectory;
+}
 const GROUP_MESSAGE_LIFETIME_MS = 15_000;
 
-async function deleteGroupReply(api: TelegramBotAPI, chatId: number, messageId: number): Promise<void> {
-    await new Promise(resolve => setTimeout(resolve, GROUP_MESSAGE_LIFETIME_MS));
+async function deleteGroupReply(api: TelegramBotAPI, chatId: number, messageId: number, delay: number): Promise<void> {
+    await new Promise(resolve => setTimeout(resolve, delay));
     try {
         const response = await api.deleteMessage({ chat_id: chatId, message_id: messageId });
         if (!response.ok) {
@@ -79,23 +91,60 @@ export class WorkerContext {
     SHARE_CONTEXT: ShareContext;
     readonly api: TelegramBotAPI;
 
-    constructor(SHARE_CONTEXT: ShareContext, api = createTelegramBotAPI(SHARE_CONTEXT.botToken)) {
+    constructor(
+        SHARE_CONTEXT: ShareContext,
+        api = createTelegramBotAPI(SHARE_CONTEXT.botToken),
+        private readonly createGroupReplyApi?: (delay: number) => TelegramBotAPI,
+        readonly groupMemberDirectory?: GroupMemberDirectory,
+    ) {
         this.SHARE_CONTEXT = SHARE_CONTEXT;
         this.api = api;
     }
 
-    static from(token: string, update: Telegram.Update, waitUntil?: WaitUntil): WorkerContext {
+    static from(
+        token: string,
+        update: Telegram.Update,
+        waitUntil?: WaitUntil,
+        services?: BotUpdateServices,
+    ): WorkerContext {
         const context = new UpdateContext(update);
         const SHARE_CONTEXT = new ShareContext(token, context);
-        if (!waitUntil || (context.chatType !== 'group' && context.chatType !== 'supergroup')) {
+        if (context.chatType !== 'group' && context.chatType !== 'supergroup') {
             return new WorkerContext(SHARE_CONTEXT);
         }
-        const api = createTelegramBotAPI(token, undefined, (chatId, messageId) => {
-            if (chatId === context.chatID) {
-                waitUntil(deleteGroupReply(api, chatId, messageId));
-            }
-        });
-        return new WorkerContext(SHARE_CONTEXT, api);
+        if (!waitUntil) {
+            return new WorkerContext(SHARE_CONTEXT, undefined, undefined, services?.groupMemberDirectory);
+        }
+        const apiDomain = ENV.CONFIG.settings.telegramApiDomain;
+        const scheduleDeletion = services?.scheduleGroupReplyDeletion;
+        const createApi = (delay: number): TelegramBotAPI => {
+            const api = createTelegramBotAPI(token, apiDomain, (chatId, messageId) => {
+                if (chatId !== context.chatID) {
+                    return;
+                }
+                const task =
+                    delay > GROUP_MESSAGE_LIFETIME_MS && scheduleDeletion
+                        ? scheduleDeletion({
+                              chatId,
+                              messageId,
+                              apiDomain: api.baseURL,
+                              deleteAt: Date.now() + delay,
+                          }).catch(() => console.warn('Unable to schedule Telegram group reply deletion'))
+                        : deleteGroupReply(api, chatId, messageId, delay);
+                waitUntil(task);
+            });
+            return api;
+        };
+        return new WorkerContext(
+            SHARE_CONTEXT,
+            createApi(GROUP_MESSAGE_LIFETIME_MS),
+            createApi,
+            services?.groupMemberDirectory,
+        );
+    }
+
+    apiWithGroupReplyLifetime(delay: number): TelegramBotAPI {
+        return this.createGroupReplyApi?.(delay) ?? this.api;
     }
 
     senderForMessage(message: Telegram.Message): MessageSender {

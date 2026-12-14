@@ -6,6 +6,7 @@ import { isGroupChat } from '../auth';
 const ORIGIN = 'https://www.tiktok.com';
 const PAGE_LIMIT = 3 * 1024 * 1024;
 const VIDEO_LIMIT = 20 * 1024 * 1024;
+const GROUP_REPLY_LIFETIME_MS = 60_000;
 const VIDEO_PATH = /^\/@([\w.]{1,50})\/video\/(\d{15,25})\/?$/;
 const PAGE_HOSTS = new Set(['www.tiktok.com', 'tiktok.com', 'm.tiktok.com']);
 const SHORT_HOSTS = new Set(['vm.tiktok.com', 'vt.tiktok.com']);
@@ -241,8 +242,9 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
         }
     }
     const caption = sourceCaption(source, post);
+    const api = context.apiWithGroupReplyLifetime(GROUP_REPLY_LIFETIME_MS);
     if (video) {
-        const result = await context.api
+        const result = await api
             .sendVideo({ ...destination, video, caption, supports_streaming: true })
             .catch(() => null);
         if (result?.ok) {
@@ -250,7 +252,7 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
         }
         reason = 'Telegram chưa nhận được video. Bạn mở link gốc bên dưới để xem nhé.';
     }
-    return context.api.sendMessage({
+    return api.sendMessage({
         ...destination,
         text: `${reason}\n\n${caption}`,
         link_preview_options: { is_disabled: true },

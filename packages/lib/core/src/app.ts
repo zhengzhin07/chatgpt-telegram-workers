@@ -4,7 +4,7 @@ import { PAGE_HTML } from '@chatgpt-telegram-workers/web';
 import { createAdminMethods, requireAuth } from './admin';
 import { commandsBindScope, commandsDocument, configureTelegram, createTelegramBotAPI, handleUpdate } from './bot';
 import { commandMenuStatus, syncTelegramCommandMenus } from './bot/command/menu-sync';
-import type { WaitUntil } from './bot/context';
+import type { BotUpdateServices, WaitUntil } from './bot/context';
 import { createRpcHandler, type RpcMethods } from './rpc';
 
 const DOCS_URL = 'https://github.com/TBXark/ChatGPT-Telegram-Workers/tree/master/doc';
@@ -30,7 +30,7 @@ export interface AppOptions {
 
 /** fetch 兼容的应用对象:可直接作为 Workers 默认导出,也可交给 node-server 的 serve。 */
 export interface App {
-    fetch(request: Request, env?: unknown, waitUntil?: WaitUntil): Promise<Response>;
+    fetch(request: Request, env?: unknown, waitUntil?: WaitUntil, services?: BotUpdateServices): Promise<Response>;
     syncCommandMenus(env?: unknown): Promise<void>;
 }
 
@@ -178,7 +178,12 @@ async function restoreButtonUpdates(request: Request, token: string) {
     }
 }
 
-async function telegramWebhook(request: Request, token: string, waitUntil?: WaitUntil): Promise<Response> {
+async function telegramWebhook(
+    request: Request,
+    token: string,
+    waitUntil?: WaitUntil,
+    services?: BotUpdateServices,
+): Promise<Response> {
     try {
         // 配置了 secret_token 时校验请求头,拒绝伪造的更新
         if (ENV.TELEGRAM_SECRET_TOKEN) {
@@ -197,7 +202,7 @@ async function telegramWebhook(request: Request, token: string, waitUntil?: Wait
                 console.warn('Could not update one or more Telegram command menus');
             }
         }
-        return makeResponse200(await handleUpdate(token, body, waitUntil));
+        return makeResponse200(await handleUpdate(token, body, waitUntil, services));
     } catch (e) {
         console.error(e);
         return new Response(errorToString(e), { status: 200 });
@@ -205,10 +210,15 @@ async function telegramWebhook(request: Request, token: string, waitUntil?: Wait
 }
 
 /** 用 API_GUARD 处理 Telegram 回调 */
-async function telegramSafeHook(request: Request, token: string, waitUntil?: WaitUntil): Promise<Response> {
+async function telegramSafeHook(
+    request: Request,
+    token: string,
+    waitUntil?: WaitUntil,
+    services?: BotUpdateServices,
+): Promise<Response> {
     try {
         if (ENV.API_GUARD === undefined || ENV.API_GUARD === null) {
-            return telegramWebhook(request, token, waitUntil);
+            return telegramWebhook(request, token, waitUntil, services);
         }
         console.log('API_GUARD is enabled');
         const url = new URL(request.url);
@@ -287,7 +297,12 @@ export function createApp(options: AppOptions = {}): App {
             await setup(env);
             await syncTelegramCommandMenus();
         },
-        async fetch(request: Request, env?: unknown, waitUntil?: WaitUntil): Promise<Response> {
+        async fetch(
+            request: Request,
+            env?: unknown,
+            waitUntil?: WaitUntil,
+            services?: BotUpdateServices,
+        ): Promise<Response> {
             await setup(env);
             const { pathname } = new URL(request.url);
 
@@ -305,8 +320,8 @@ export function createApp(options: AppOptions = {}): App {
                 const hook = matchTelegramHook(pathname);
                 if (hook) {
                     return hook.safe
-                        ? telegramSafeHook(request, hook.token, waitUntil)
-                        : telegramWebhook(request, hook.token, waitUntil);
+                        ? telegramSafeHook(request, hook.token, waitUntil, services)
+                        : telegramWebhook(request, hook.token, waitUntil, services);
                 }
             }
 

@@ -29,6 +29,14 @@
     // deploy (keep_vars above only protects vars/secrets, not bindings).
     "ai": { "binding": "AI" },
 
+    "durable_objects": {
+        "bindings": [
+            { "name": "GROUP_REPLY_EXPIRY", "class_name": "GroupReplyExpiry" },
+            { "name": "GROUP_MEMBER_DIRECTORY", "class_name": "GroupMemberDirectory" },
+        ],
+    },
+    "migrations": [{ "tag": "group-tools-v1", "new_sqlite_classes": ["GroupReplyExpiry", "GroupMemberDirectory"] }],
+
     // `local` is the wrangler dev placeholder for "not configured" and passes config
     // validation. Cloudflare Workers Builds replaces it via the DEPLOY_KV_NAMESPACE_ID
     // build variable; CLI deploys replace it with a real id here.

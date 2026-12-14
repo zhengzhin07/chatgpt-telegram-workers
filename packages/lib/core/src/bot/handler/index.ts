@@ -3,7 +3,7 @@ import type { UpdateHandler } from './types';
 import { ENV } from '@chatgpt-telegram-workers/config';
 import { configureTelegram, Update2MessageHandler } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat } from '../auth';
-import { WorkerContext, type WaitUntil } from '../context';
+import { WorkerContext, type BotUpdateServices, type WaitUntil } from '../context';
 import { handleIpaLibrary } from '../ipa-library';
 import { GroupMention } from './group';
 import { handleGroupManagement } from './group-management';
@@ -63,6 +63,7 @@ export async function handleUpdate(
     token: string,
     update: Telegram.Update,
     waitUntil?: WaitUntil,
+    services?: BotUpdateServices,
 ): Promise<Response | null> {
     // 载入全局配置并把宿主环境注入传输层框架
     await ENV.loadConfig();
@@ -71,7 +72,7 @@ export async function handleUpdate(
         defaultParseMode: ENV.CONFIG.settings.defaultParseMode,
         renderMessage: ENV.CUSTOM_MESSAGE_RENDER,
     });
-    const context = WorkerContext.from(token, update, waitUntil);
+    const context = WorkerContext.from(token, update, waitUntil, services);
 
     for (const handler of SHARE_HANDLER) {
         try {

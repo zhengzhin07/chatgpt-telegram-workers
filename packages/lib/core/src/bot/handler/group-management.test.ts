@@ -2,6 +2,7 @@ import type { KVNamespaceBinding } from '@chatgpt-telegram-workers/config';
 import type * as Telegram from 'telegram-bot-api-types';
 import { ENV } from '@chatgpt-telegram-workers/config';
 import { afterEach, expect, it, vi } from 'vitest';
+import type { GroupMemberDirectory, GroupMemberProfile } from '../group-member-directory';
 import { handleUpdate } from './index';
 
 const TOKEN = '123:TEST';
@@ -38,7 +39,24 @@ function fixture() {
         },
     };
     const calls: { method: string; payload: Record<string, unknown> }[] = [];
-    let banned = false;
+    const members = new Map<number, Telegram.User>();
+    const indexed = new Map<number, Map<number, GroupMemberProfile>>();
+    const directory: GroupMemberDirectory = {
+        async remember(chatId, profiles) {
+            const group = indexed.get(chatId) ?? new Map<number, GroupMemberProfile>();
+            indexed.set(chatId, group);
+            for (const profile of profiles) group.set(profile.id, profile);
+        },
+        async find(chatId, name, byUsername) {
+            return [...(indexed.get(chatId)?.values() ?? [])]
+                .filter(
+                    member =>
+                        member.username === name || (!byUsername && [member.firstName, member.fullName].includes(name)),
+                )
+                .map(member => member.id);
+        },
+    };
+    const banned = new Set<number>();
     vi.stubGlobal(
         'fetch',
         vi.fn(async (url: string, init: RequestInit) => {
@@ -46,13 +64,14 @@ function fixture() {
             const payload = JSON.parse(String(init.body)) as Record<string, unknown>;
             calls.push({ method, payload });
             if (method === 'getChatMember') {
-                const user = payload.user_id;
+                const user = Number(payload.user_id);
                 const admin = user === ADMIN || user === LIMITED_ADMIN || user === OTHER_ADMIN;
-                const status = admin ? 'administrator' : banned ? 'kicked' : 'member';
+                const status = admin ? 'administrator' : banned.has(user) ? 'kicked' : 'member';
                 return Response.json({
                     ok: true,
                     result: {
                         status,
+                        user: members.get(user),
                         can_restrict_members: user === ADMIN,
                         can_delete_messages: user === ADMIN,
                         can_manage_tags: user === ADMIN,
@@ -61,7 +80,10 @@ function fixture() {
                 });
             }
             if (method === 'banChatMember') {
-                banned = true;
+                banned.add(Number(payload.user_id));
+            }
+            if (method === 'unbanChatMember') {
+                banned.delete(Number(payload.user_id));
             }
             return Response.json({ ok: true, result: true });
         }),
@@ -72,14 +94,27 @@ function fixture() {
     let nextId = 1;
     return {
         calls,
+        members,
         reply: () => calls.filter(call => call.method === 'sendMessage').at(-1)?.payload.text,
         async send(text: string, from = MEMBER, data: Partial<Telegram.Message> = {}) {
             const message_id = nextId++;
             await ENV.loadConfig(true);
-            await handleUpdate(TOKEN, {
-                update_id: message_id,
-                message: { message_id, date: 1700000000, chat, from: member(from), text, ...data },
-            });
+            await handleUpdate(
+                TOKEN,
+                {
+                    update_id: message_id,
+                    message: {
+                        message_id,
+                        date: 1700000000,
+                        chat,
+                        from: members.get(from) ?? member(from),
+                        text,
+                        ...data,
+                    },
+                },
+                undefined,
+                { groupMemberDirectory: directory },
+            );
         },
         target(id: number): Telegram.Message {
             return { message_id: 500, date: 1700000000, chat, from: member(id), text: 'Tin nhắn' };
@@ -89,6 +124,41 @@ function fixture() {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('bans by a known Vietnamese name immediately and can unban by username without a reply', async () => {
+    const bot = fixture();
+    bot.members.set(MEMBER, { ...bot.member(MEMBER, 'Tuấn'), last_name: 'Nguyễn', username: 'tuan_n' });
+    await bot.send('Chào nhóm');
+    await bot.send('/ban Tuan', ADMIN);
+    expect(bot.calls.find(call => call.method === 'banChatMember')?.payload).toEqual({
+        chat_id: GROUP,
+        user_id: MEMBER,
+    });
+    expect(bot.reply()).toContain('Đã cấm Tuấn Nguyễn');
+    await bot.send('/unban @tuan_n', ADMIN);
+    expect(bot.calls.find(call => call.method === 'unbanChatMember')?.payload).toEqual({
+        chat_id: GROUP,
+        user_id: MEMBER,
+        only_if_banned: true,
+    });
+});
+
+it('rejects ambiguous names and accepts an explicit ID or Telegram user mention', async () => {
+    const bot = fixture();
+    const otherId = 106;
+    bot.members.set(MEMBER, { ...bot.member(MEMBER, 'Tuấn'), last_name: 'Nguyễn' });
+    bot.members.set(otherId, { ...bot.member(otherId, 'Tuấn'), last_name: 'Trần' });
+    await bot.send('Chào nhóm');
+    await bot.send('Chào mọi người', otherId);
+    await bot.send('/ban Tuan', ADMIN);
+    expect(bot.reply()).toContain('trùng tên');
+    expect(bot.calls.some(call => call.method === 'banChatMember')).toBe(false);
+    await bot.send(`/mute ${otherId} 5`, ADMIN);
+    expect(bot.calls.find(call => call.method === 'restrictChatMember')?.payload).toMatchObject({ user_id: otherId });
+    const mentioned = bot.member(107, 'Bình');
+    await bot.send('/ban Bình', ADMIN, { entities: [{ type: 'text_mention', offset: 5, length: 4, user: mentioned }] });
+    expect(bot.calls.find(call => call.method === 'banChatMember')?.payload).toMatchObject({ user_id: 107 });
+});
 
 it('isolates Vietnamese rules, welcomes, and contextual keyword replies per opt-in group', async () => {
     const bot = fixture();
