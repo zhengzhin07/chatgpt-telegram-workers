@@ -169,11 +169,45 @@ async function run(): Promise<void> {
         {
             const s = new Scenario('init.bind');
             const bind = await botClient.bindWebhook();
+            const webhook = `${harness.baseUrl}/telegram/${BOT_TOKEN}/webhook`;
             s.expectEq('bind outcome ok', bind?.outcome, 'ok');
-            s.expectEq('webhook url registered', telegram.webhook, `${harness.baseUrl}/telegram/${BOT_TOKEN}/webhook`);
+            s.expectEq('webhook url registered', telegram.webhook, webhook);
             s.expectEq('secret_token forwarded', telegram.webhookSecret, SECRET_TOKEN);
+            s.expectEq('button updates explicitly subscribed', telegram.lastCall('setWebhook')?.body?.allowed_updates, [
+                'message',
+                'callback_query',
+            ]);
             s.expect('commands registered', telegram.callsFor('setMyCommands').length >= 3);
             s.expect('menu button set', telegram.callsFor('setChatMenuButton').length === 1);
+
+            // Simulate the update filter retained from the old polling bot.
+            await telegram.fetch(
+                new Request(`https://telegram.example/bot${BOT_TOKEN}/setWebhook`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url: webhook, secret_token: SECRET_TOKEN, allowed_updates: ['message'] }),
+                }),
+            );
+            const before = telegram.callsFor('setWebhook').length;
+            await botClient.sendUpdate(
+                textMessage({ chatId: WHITELIST_USER, userId: WHITELIST_USER, text: '/start' }),
+                SECRET_TOKEN,
+            );
+            s.expectEq('visitors cannot change the webhook', telegram.callsFor('setWebhook').length, before);
+            const ownerStart = () =>
+                botClient.sendUpdate(textMessage({ chatId: ADMIN_ID, userId: ADMIN_ID, text: '/start' }), SECRET_TOKEN);
+            await ownerStart();
+            const repaired = telegram.lastCall('setWebhook')?.body;
+            s.expectEq('owner start restores button updates', repaired?.allowed_updates, ['message', 'callback_query']);
+            s.expectEq('repair retains the registered URL', repaired?.url, webhook);
+            s.expectEq('repair retains webhook authentication', repaired?.secret_token, SECRET_TOKEN);
+            s.expectEq('repair keeps queued updates', repaired?.drop_pending_updates, undefined);
+            await ownerStart();
+            s.expectEq(
+                'the restored webhook is left in place on repeat',
+                telegram.callsFor('setWebhook').length,
+                before + 1,
+            );
             s.finish();
         }
 

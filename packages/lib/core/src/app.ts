@@ -14,6 +14,7 @@ export const RPC_PATH = '/rpc';
 
 /** 返回单页 HTML 的路径;具体渲染由前端按 pathname 路由。 */
 const PAGE_PATHS = new Set(['/', '/help', '/init', '/admin', '/interpolate']);
+const BOT_UPDATE_TYPES = ['message', 'callback_query'];
 
 export interface AppOptions {
     /**
@@ -85,6 +86,7 @@ async function bindWebhook(domain: string): Promise<unknown> {
         webhook: await api
             .setWebhook({
                 url,
+                allowed_updates: BOT_UPDATE_TYPES,
                 ...(ENV.TELEGRAM_SECRET_TOKEN ? { secret_token: ENV.TELEGRAM_SECRET_TOKEN } : {}),
             })
             .then(res => res.json())
@@ -124,6 +126,48 @@ async function bindWebHook(domain: string): Promise<unknown> {
     };
 }
 
+async function restoreButtonUpdates(request: Request, token: string, message: Telegram.Message | undefined) {
+    if (
+        token !== ENV.TELEGRAM_TOKEN ||
+        !message?.from ||
+        message.from.is_bot ||
+        String(message.from.id) !== ENV.ADMIN_ID ||
+        message.chat.type !== 'private' ||
+        !/^\/start(?:\s|$)/.test(message.text?.trim() || '')
+    ) {
+        return;
+    }
+
+    try {
+        const api = createTelegramBotAPI(token);
+        const { result: webhook } = await api.getWebhookInfoWithReturns();
+        const updates = webhook?.allowed_updates;
+        // Telegram can retain a message-only update filter from a previous getUpdates client.
+        if (!updates?.length || updates.includes('callback_query') || webhook.has_custom_certificate) {
+            return;
+        }
+        const registeredUrl = URL.parse(webhook.url);
+        if (
+            !registeredUrl ||
+            registeredUrl.host !== new URL(request.url).host ||
+            matchTelegramHook(registeredUrl.pathname)?.token !== token
+        ) {
+            return;
+        }
+        const response = await api.setWebhook({
+            url: webhook.url,
+            allowed_updates: [...new Set([...updates, ...BOT_UPDATE_TYPES])],
+            max_connections: webhook.max_connections,
+            secret_token: ENV.TELEGRAM_SECRET_TOKEN || undefined,
+        });
+        if (!response.ok) {
+            console.warn('Telegram did not accept the webhook update types');
+        }
+    } catch {
+        console.warn('Could not check Telegram webhook update types');
+    }
+}
+
 async function telegramWebhook(request: Request, token: string): Promise<Response> {
     try {
         // 配置了 secret_token 时校验请求头,拒绝伪造的更新
@@ -134,6 +178,7 @@ async function telegramWebhook(request: Request, token: string): Promise<Respons
             }
         }
         const body = (await request.json()) as Telegram.Update;
+        await restoreButtonUpdates(request, token, body.message);
         return makeResponse200(await handleUpdate(token, body));
     } catch (e) {
         console.error(e);

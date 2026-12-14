@@ -40,6 +40,7 @@ export class TelegramMock {
     private messageIdSeq = 1;
     private webhookUrl: string | null = null;
     private webhookSecretValue: string | null = null;
+    private allowedUpdates: string[] = [];
 
     constructor(options: TelegramMockOptions = {}) {
         this.token = options.token ?? '123456:E2E';
@@ -173,6 +174,7 @@ export class TelegramMock {
         this.messageIdSeq = 1;
         this.webhookUrl = null;
         this.webhookSecretValue = null;
+        this.allowedUpdates = [];
     }
 
     // ------------------------------------------------------------------ fetch
@@ -355,6 +357,7 @@ export class TelegramMock {
             case 'setWebhook': {
                 this.webhookUrl = params?.url ?? null;
                 this.webhookSecretValue = params?.secret_token ?? null;
+                this.allowedUpdates = params?.allowed_updates ?? this.allowedUpdates;
                 return { description: 'Webhook was set' };
             }
             case 'deleteWebhook':
@@ -366,7 +369,7 @@ export class TelegramMock {
                     has_custom_certificate: false,
                     pending_update_count: this.pendingUpdates.length,
                     max_connections: 40,
-                    allowed_updates: [],
+                    allowed_updates: this.allowedUpdates,
                 };
             case 'getUpdates': {
                 const offset = Number(params?.offset ?? 0);
