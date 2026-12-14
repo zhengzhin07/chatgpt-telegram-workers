@@ -410,7 +410,7 @@ async function moderate(
         confirmation = `🚪 Mình đã mời ${name} ra ngoài hóng gió nha~ Bạn ấy có thể vào lại bằng link mời.`;
     } else if (action === 'ban') {
         response = await api.banChatMember(params);
-        confirmation = `🚪 Cạch! Mình đã ban ${name} khỏi nhóm rồi. Cửa đóng còn lẹ hơn lúc mình mở kho IPA~\nĐể mở cửa lại, admin dùng /unban ${targetId}.`;
+        confirmation = `🚪 Cạch! Mình đá đít ${name} ra khỏi nhóm rồi nha~\nAdmin muốn mở cửa lại thì dùng /unban ${targetId}.`;
     } else if (action === 'unban') {
         if (status !== 'kicked') {
             return sender.sendPlainText('Thành viên này hiện không bị cấm.');
@@ -433,7 +433,7 @@ async function moderate(
             ...(mute ? { until_date: Math.floor(Date.now() / 1000) + minutes * 60 } : {}),
         });
         confirmation = mute
-            ? `🤫 Suỵt~ Mình đã mute ${name} trong ${minutes} phút. Cho cái mic đi uống trà xíu nha 🍵`
+            ? `🤫 Suỵt~ Mình bịt miệng ${name} ${minutes} phút nha. Cho cái miệng đi uống trà sữa, nhớ dặn ít đá đó 🧋`
             : `🎙️ Mic đi uống trà về rồi nè~ ${name} nhắn lại được rồi nhé.`;
     }
     const result = await telegramOK(response);

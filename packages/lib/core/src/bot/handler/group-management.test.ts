@@ -170,7 +170,7 @@ it('bans by a known Vietnamese name immediately and can unban by username withou
         chat_id: GROUP,
         user_id: MEMBER,
     });
-    expect(bot.reply()).toContain('Cạch! Mình đã ban Tuấn Nguyễn');
+    expect(bot.reply()).toContain('Cạch! Mình đá đít Tuấn Nguyễn ra khỏi nhóm rồi nha~');
     expect(bot.reply()).toContain(`/unban ${MEMBER}`);
     await bot.send('/unban @tuan_n', ADMIN);
     expect(bot.calls.find(call => call.method === 'unbanChatMember')?.payload).toEqual({
@@ -235,7 +235,9 @@ it('counts warnings and limits mute and ban to group admins with restriction rig
     await bot.send('/canhcao', ADMIN, { reply_to_message });
     expect(bot.reply()).toContain('cảnh cáo lần 2');
     await bot.send('/mute 5', ADMIN, { reply_to_message });
-    expect(bot.reply()).toContain('Suỵt~ Mình đã mute Minh trong 5 phút.');
+    expect(bot.reply()).toBe(
+        '🤫 Suỵt~ Mình bịt miệng Minh 5 phút nha. Cho cái miệng đi uống trà sữa, nhớ dặn ít đá đó 🧋',
+    );
     await bot.send('/unmute', ADMIN, { reply_to_message });
     expect(
         bot.calls.filter(call => call.method === 'restrictChatMember').map(call => call.payload.permissions),
