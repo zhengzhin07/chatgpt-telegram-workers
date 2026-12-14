@@ -3,6 +3,7 @@ import { loadI18n } from '@chatgpt-telegram-workers/i18n';
 
 export const DEFAULT_SETTINGS: AppSettings = {
     language: 'vi',
+    startMessage: 'Mình là vợ zhengzhin, mình có thể giúp gì cho bạn 🥰',
     updateBranch: 'master',
     publicBaseUrl: '',
     telegramApiDomain: 'https://api.telegram.org',

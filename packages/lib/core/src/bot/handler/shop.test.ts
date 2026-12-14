@@ -74,6 +74,21 @@ function setup(allowAllUsers = false) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Telegram storefront', () => {
+    it('greets administrators and new customers with the same configurable private start message', async () => {
+        const bot = setup();
+        const greeting = 'Mình là vợ zhengzhin, mình có thể giúp gì cho bạn 🥰';
+        await bot.message('/start', ADMIN);
+        expect(bot.sent.at(-1)?.text).toMatch(greeting);
+        await bot.message('/start sanpham', BUYER);
+        expect(bot.sent.at(-1)?.text).toMatch(greeting);
+        await bot.message('/setenv settings.startMessage=Chào mừng bạn!', ADMIN);
+        await bot.message('/start', BUYER);
+        expect(bot.sent.at(-1)?.text).toContain('Chào mừng bạn!');
+        expect(bot.sent.at(-1)?.text).toContain('/sanpham');
+        await bot.message('/new', ADMIN);
+        expect(bot.sent.at(-1)?.text).toBe('Đã bắt đầu cuộc trò chuyện mới.');
+    });
+
     it('accepts zero-priced products with the Vietnamese currency suffix', async () => {
         const bot = setup();
         await bot.message('/themsp 1  |   App_demo_2.0  |  0đ', ADMIN);

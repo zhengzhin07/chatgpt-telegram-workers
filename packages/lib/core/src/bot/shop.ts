@@ -17,6 +17,11 @@ interface Product {
 export const SHOP_HELP = '/sanpham — Xem sản phẩm và giá\n/dat <mã> — Gửi yêu cầu mua';
 export const SHOP_ADMIN_HELP = '/themsp <mã> | <tên> | <giá> — Thêm hoặc sửa sản phẩm\n/ansp <mã> — Ẩn sản phẩm';
 
+export function privateStartMessage(fallback: string): string {
+    const greeting = ENV.CONFIG.settings.startMessage.trim() || fallback;
+    return ENV.DATABASE.list ? `${greeting}\n\n${SHOP_HELP}` : greeting;
+}
+
 function commandName(text: string): string {
     return text.trim().split(/\s+/, 1)[0] || '';
 }

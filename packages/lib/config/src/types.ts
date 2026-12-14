@@ -7,6 +7,7 @@ export type ImageTransferMode = 'url' | 'base64';
 /** 全局运行参数(原 EnvironmentConfig,改为 camelCase 并收敛) */
 export interface AppSettings {
     language: string;
+    startMessage: string;
     updateBranch: string;
     /** 公网 HTTPS 域名,用于 /init 绑定 webhook 与生成管理页链接 */
     publicBaseUrl: string;
