@@ -135,8 +135,8 @@ export class MessageSender {
         if (message.length <= limit) {
             // 原始消息长度小于限制，直接使用当前parse_mode发送
             const resp = await this.sendMessage(this.renderMessage(context.parse_mode, message), chatContext);
-            if (resp.status === 200) {
-                // 发送成功，直接返回
+            if (resp.status === 200 || resp.status === 429) {
+                // Avoid retrying a rate-limited request with the same text immediately.
                 return resp;
             }
         }

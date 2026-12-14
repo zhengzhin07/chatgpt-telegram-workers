@@ -101,6 +101,7 @@ async function run(): Promise<void> {
 
     try {
         await botClient.login(ADMIN_PASSWORD);
+        const defaultSystemPrompt = (await botClient.getConfig()).settings.systemInitMessage;
         await harness.applyConfig();
 
         // ---------------------------------------------------------- 1. 页面
@@ -239,7 +240,7 @@ async function run(): Promise<void> {
                 (request?.messages ?? []).some((m: any) => m.role === 'user' && String(m.content).includes('hi there')),
             );
             s.expectEq('configured model used', request?.model, 'mock-model');
-            s.expectIncludes('reply delivered', telegram.lastText(chatId), LLM_REPLY);
+            s.expectEq('one reply delivered without a placeholder', telegram.textsFor(chatId), [LLM_REPLY]);
             s.expect('typing action sent', telegram.callsFor('sendChatAction').length >= 1);
             s.finish();
         }
@@ -517,7 +518,11 @@ async function run(): Promise<void> {
                 textMessage({ chatId: ADMIN_ID, userId: ADMIN_ID, text: '/delenv settings.systemInitMessage' }),
                 SECRET_TOKEN,
             );
-            s.expectEq('delenv reset to default', (await botClient.getConfig()).settings.systemInitMessage, null);
+            s.expectEq(
+                'delenv reset to default',
+                (await botClient.getConfig()).settings.systemInitMessage,
+                defaultSystemPrompt,
+            );
             s.finish();
         }
 
@@ -762,7 +767,7 @@ async function run(): Promise<void> {
             const chatId = WHITELIST_USER;
             await harness.applyConfig({ settings: { allowedUserIds: [`${WHITELIST_USER}`], streamMode: false } });
 
-            // 429 on send:bot 记录 Retry-After,但仍会继续(首个 '...' 占位消息被限流)
+            // A rate-limited final reply is retried after Telegram's Retry-After.
             telegram.reset();
             telegram.failNext('sendMessage', { status: 429, retryAfter: 1 });
             llm.reset();
@@ -800,7 +805,9 @@ async function run(): Promise<void> {
                     { id: 'mock-chat', baseUrl: `${llmUrl}/v1`, model: 'mock-model', models: ['mock-model'] },
                 ],
             });
-            llm.setStream({ chunks: ['Hello ', 'from ', 'the ', 'stream!'], delayMs: 0 });
+            const firstChunk = 'This is the first part of the answer. ';
+            const finalChunk = 'Here is the rest of the stream!';
+            llm.setStream({ chunks: [firstChunk, finalChunk], delayMs: 0 });
             telegram.reset();
             await botClient.sendUpdate(
                 textMessage({ chatId, userId: WHITELIST_USER, text: 'stream please' }),
@@ -812,11 +819,8 @@ async function run(): Promise<void> {
                 telegram.callsFor('editMessageText').length >= 1,
                 JSON.stringify(texts),
             );
-            s.expect(
-                'final text contains streamed content',
-                texts.some(t => t.includes('stream')),
-                JSON.stringify(texts),
-            );
+            s.expectEq('first message shows real content', texts[0], firstChunk);
+            s.expectEq('the same reply is completed', texts.at(-1), firstChunk + finalChunk);
             s.finish();
         }
     } finally {

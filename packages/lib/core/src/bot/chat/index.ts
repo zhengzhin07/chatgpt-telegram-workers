@@ -5,6 +5,18 @@ import { loadChatLLM, requestCompletionsFromLLM } from '@chatgpt-telegram-worker
 import { ENV } from '@chatgpt-telegram-workers/config';
 import { createTelegramBotAPI, MessageSender } from '@chatgpt-telegram-workers/telegram';
 
+const MIN_PREVIEW_INTERVAL_MS = 1250;
+const TELEGRAM_TEXT_LIMIT = 4096;
+
+async function retryAfterMs(response: Response): Promise<number> {
+    const header = Number(response.headers.get('Retry-After'));
+    if (header > 0) {
+        return header * 1000;
+    }
+    const body = (await response.json().catch(() => null)) as { parameters?: { retry_after?: number } } | null;
+    return Math.max(0, body?.parameters?.retry_after ?? 0) * 1000;
+}
+
 export async function chatWithMessage(
     message: Telegram.Message,
     params: Message | null,
@@ -13,73 +25,68 @@ export async function chatWithMessage(
 ): Promise<Response> {
     const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
     try {
-        try {
-            const msg = (await sender.sendPlainText('...').then(r => r.json())) as Telegram.ResponseWithMessage;
-            sender.update({
-                message_id: msg.result.message_id,
-            });
-        } catch (e) {
-            console.error(e);
-        }
-        const api = createTelegramBotAPI(context.SHARE_CONTEXT.botToken);
-        setTimeout(
-            () =>
-                api
-                    .sendChatAction({
-                        chat_id: message.chat.id,
-                        action: 'typing',
-                    })
-                    .catch(console.error),
-            0,
-        );
-        let onStream: StreamHandler | null = null;
-        let nextEnableTime: number | null = null;
-        if (ENV.CONFIG.settings.streamMode) {
-            onStream = async (text: string): Promise<any> => {
-                try {
-                    // 判断是否需要等待
-                    if (nextEnableTime && nextEnableTime > Date.now()) {
-                        return;
-                    }
-                    const resp = await sender.sendPlainText(text);
-                    // 判断429
-                    if (resp.status === 429) {
-                        // 获取重试时间
-                        const retryAfter = Number.parseInt(resp.headers.get('Retry-After') || '');
-                        if (retryAfter) {
-                            nextEnableTime = Date.now() + retryAfter * 1000;
-                            return;
-                        }
-                    }
-                    nextEnableTime = null;
-                    if (resp.ok) {
-                        const respJson = (await resp.json()) as Telegram.ResponseWithMessage;
-                        sender.update({
-                            message_id: respJson.result.message_id,
-                        });
-                    }
-                } catch (e) {
-                    console.error(e);
-                }
-            };
-        }
-
-        const agent = loadChatLLM(ENV.CONFIG);
+        const config = ENV.CONFIG;
+        const agent = loadChatLLM(config);
         if (agent === null) {
             return sender.sendPlainText('LLM is not enable');
         }
-        const answer = await requestCompletionsFromLLM(
-            params,
-            context.SHARE_CONTEXT.chatHistoryKey,
-            ENV.CONFIG,
-            agent,
-            modifier,
-            onStream,
-        );
-        if (nextEnableTime !== null && nextEnableTime > Date.now()) {
-            await new Promise(resolve => setTimeout(resolve, (nextEnableTime ?? 0) - Date.now()));
+        void sender.api.sendChatAction({ chat_id: message.chat.id, action: 'typing' }).catch(console.error);
+
+        let preview: Promise<void> | null = null;
+        let nextPreviewAt = 0;
+        let retryAt = 0;
+        const onStream: StreamHandler | null = config.settings.streamMode
+            ? async text => {
+                  const now = Date.now();
+                  if (preview || now < nextPreviewAt || text.length > TELEGRAM_TEXT_LIMIT || !text.trim()) {
+                      return;
+                  }
+                  nextPreviewAt = now + MIN_PREVIEW_INTERVAL_MS;
+                  // Keep reading the model stream while Telegram processes the previous preview.
+                  preview = sender
+                      .sendPlainText(text)
+                      .then(async response => {
+                          if (response.status === 429) {
+                              nextPreviewAt = Infinity;
+                              retryAt = Date.now() + (await retryAfterMs(response));
+                          } else if (response.ok) {
+                              const { result } = (await response.json()) as Telegram.ResponseWithMessage;
+                              sender.update({ message_id: result.message_id });
+                          }
+                      })
+                      .catch(console.error)
+                      .finally(() => {
+                          preview = null;
+                      });
+              }
+            : null;
+
+        let answer: string;
+        try {
+            answer = await requestCompletionsFromLLM(
+                params,
+                context.SHARE_CONTEXT.chatHistoryKey,
+                config,
+                agent,
+                modifier,
+                onStream,
+            );
+        } finally {
+            await preview;
+            const delay = retryAt - Date.now();
+            if (delay > 0) {
+                await new Promise(resolve => setTimeout(resolve, delay));
+            }
         }
-        return sender.sendRichText(answer);
+        const response = await sender.sendRichText(answer);
+        if (response.status === 429 && answer.length <= TELEGRAM_TEXT_LIMIT) {
+            const delay = await retryAfterMs(response.clone());
+            if (delay > 0) {
+                await new Promise(resolve => setTimeout(resolve, delay));
+                return sender.sendRichText(answer);
+            }
+        }
+        return response;
     } catch (e) {
         let errMsg = `Error: ${(e as Error).message}`;
         if (errMsg.length > 2048) {
