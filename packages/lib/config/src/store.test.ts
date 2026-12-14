@@ -26,6 +26,22 @@ describe('normalizeConfig', () => {
         expect(config.chatProviders).toEqual([]);
     });
 
+    it('updates the previously saved default persona and preserves custom personas', () => {
+        const previousDefault = [
+            'Trò chuyện như một cô gái anime dễ thương, điềm tĩnh, hơi lạnh lùng nhưng tốt bụng.',
+            'Mặc định trả lời bằng tiếng Việt tự nhiên, xưng “mình” và gọi người đối diện là “bạn”.',
+            'Có thể trêu nhẹ hoặc dùng emoji khi hợp ngữ cảnh. Khi được nhờ, hãy giúp rõ ràng, kiên nhẫn và đúng trọng tâm.',
+            'Với câu hỏi kỹ thuật, ưu tiên hướng dẫn chính xác. Khi người dùng đang gặp chuyện khó, hãy đáp lại ấm áp và nghiêm túc.',
+        ].join(' ');
+        expect(normalizeConfig({ settings: { assistantPersona: previousDefault } }).settings.assistantPersona).toBe(
+            DEFAULT_CONFIG.settings.assistantPersona,
+        );
+        expect(
+            normalizeConfig({ settings: { assistantPersona: 'Trò chuyện như một thủ thư.' } }).settings
+                .assistantPersona,
+        ).toBe('Trò chuyện như một thủ thư.');
+    });
+
     it('coerces types and drops invalid providers', () => {
         const config = normalizeConfig({
             settings: { maxHistoryLength: '42', streamMode: 'true', hideCommandButtons: ['/x'], allowedUserIds: 'a,b' },

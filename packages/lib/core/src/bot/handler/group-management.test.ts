@@ -133,16 +133,27 @@ it('greets new members and then posts the supplied Share đồ chùa rules in th
     const prefix = `group:management:${chat.id}:`;
     bot.records.set(`${prefix}rules`, 'Nội quy trước đó.');
     bot.records.set(`${prefix}welcome`, '🌸 Chào {ten} đến với {nhom}!');
+    bot.records.set(`${prefix}welcome:with-rules`, 'Lời chào cũ trong nhóm.');
     await bot.send('', ADMIN, { chat, new_chat_members: [bot.member(MEMBER, 'Tuấn')], message_thread_id: 9 });
     const sent = bot.calls.filter(call => call.method === 'sendMessage').map(call => call.payload);
     expect(sent).toEqual([
-        { chat_id: chat.id, message_thread_id: 9, text: '🌸 Chào Tuấn đến với Share đồ chùa!' },
+        {
+            chat_id: chat.id,
+            message_thread_id: 9,
+            text: expect.stringContaining('Chào Tuấn, kéo ghế vào Share đồ chùa'),
+        },
         { chat_id: chat.id, message_thread_id: 9, text: SHARE_DO_CHUA_RULES },
     ]);
+    expect(sent[0].text).toContain('/ipa');
+    expect(sent[0].text).toContain('tin nhắn tiếp theo');
     await bot.send('/noiquy', MEMBER, { chat });
     expect(bot.reply()).toBe(SHARE_DO_CHUA_RULES);
     await bot.send('/datnoiquy Nội quy mới.', ADMIN, { chat });
+    await bot.send('/datchao Chào {ten}, nhóm mình có trà nè!', ADMIN, { chat });
     await bot.send('', ADMIN, { chat, new_chat_members: [bot.member(MEMBER)] });
+    expect(bot.calls.filter(call => call.method === 'sendMessage').at(-2)?.payload.text).toBe(
+        'Chào Minh, nhóm mình có trà nè!',
+    );
     expect(bot.reply()).toBe('Nội quy mới.');
     await bot.send('/quanlynhom tat', ADMIN, { chat });
     const before = bot.calls.length;
@@ -159,7 +170,8 @@ it('bans by a known Vietnamese name immediately and can unban by username withou
         chat_id: GROUP,
         user_id: MEMBER,
     });
-    expect(bot.reply()).toContain('Đã cấm Tuấn Nguyễn');
+    expect(bot.reply()).toContain('Cạch! Mình đã ban Tuấn Nguyễn');
+    expect(bot.reply()).toContain(`/unban ${MEMBER}`);
     await bot.send('/unban @tuan_n', ADMIN);
     expect(bot.calls.find(call => call.method === 'unbanChatMember')?.payload).toEqual({
         chat_id: GROUP,
@@ -223,6 +235,7 @@ it('counts warnings and limits mute and ban to group admins with restriction rig
     await bot.send('/canhcao', ADMIN, { reply_to_message });
     expect(bot.reply()).toContain('cảnh cáo lần 2');
     await bot.send('/mute 5', ADMIN, { reply_to_message });
+    expect(bot.reply()).toContain('Suỵt~ Mình đã mute Minh trong 5 phút.');
     await bot.send('/unmute', ADMIN, { reply_to_message });
     expect(
         bot.calls.filter(call => call.method === 'restrictChatMember').map(call => call.payload.permissions),

@@ -67,7 +67,13 @@ export const GROUP_MANAGEMENT_HELP = [
 const RULES_SAMPLE =
     '📌 Nội quy tham khảo\n\n1. Tôn trọng thành viên.\n2. Ghi rõ tên, phiên bản và nguồn khi chia sẻ file.\n3. Tránh spam và quảng cáo khi chưa được phép.';
 
-const groupWelcome = 'Chào {ten}, mừng bạn đến với {nhom}! Gõ /noiquy để xem nội quy.';
+const groupWelcome =
+    '🌸 Ơ, có bạn mới nè! Chào {ten}, mừng bạn đến với {nhom}~\nCứ vào ngồi chơi với tụi mình nha. Gõ /noiquy trước khi tám nhé!';
+const shareDoChuaWelcome = [
+    '🌸 Ơ, có bạn mới nè! Chào {ten}, kéo ghế vào {nhom} ngồi với tụi mình nha~',
+    '📦 Muốn lấy IPA thì gọi mình bằng /ipa. Biết tên app rồi thì /timipa cho lẹ, kho hơi nhiều đồ đó!',
+    '📜 Mình để nội quy ngay tin nhắn tiếp theo. Đọc một xíu rồi mình tám tiếp nha 🫶',
+].join('\n\n');
 const memberPermissions: Telegram.ChatPermissions = {
     can_send_messages: true,
     can_send_audios: true,
@@ -368,7 +374,9 @@ async function moderate(
         const count = new Set([...history.map(entry => entry.name), key]).size;
         const reason = args ? `\nLý do: ${args.slice(0, 500)}` : '';
         await logModeration(prefix, action, targetId, message);
-        return sender.sendPlainText(`⚠️ ${name} nhận cảnh cáo lần ${count}.${reason}`);
+        return sender.sendPlainText(
+            `⚠️ ${name} ơi, mình ghi cảnh cáo lần ${count} rồi nha. Lần sau để mình gọi tên bạn trong lời chào thôi nhé~${reason}`,
+        );
     }
     let response: Response;
     let confirmation: string;
@@ -388,7 +396,9 @@ async function moderate(
             return sender.sendPlainText('Chỉ có thể gắn tag cho người đang là thành viên nhóm.');
         }
         response = await api.setChatMemberTag({ ...params, tag });
-        confirmation = tag ? `Đã gắn tag “${tag}” cho ${name}.` : `Đã gỡ tag của ${name}.`;
+        confirmation = tag
+            ? `🏷️ Tada~ Mình gắn tag “${tag}” cho ${name} rồi nè!`
+            : `🏷️ Mình gỡ tag của ${name} rồi nhé.`;
     } else if (action === 'kick') {
         if (message.chat.type !== 'supergroup') {
             return sender.sendPlainText('Telegram chỉ hỗ trợ /kick theo cách này trong supergroup.');
@@ -397,16 +407,16 @@ async function moderate(
             return sender.sendPlainText('Người này hiện chưa là thành viên nhóm. Dùng /unban để gỡ cấm.');
         }
         response = await api.unbanChatMember({ ...params, only_if_banned: false });
-        confirmation = `Đã mời ${name} ra khỏi nhóm. Thành viên có thể tham gia lại bằng liên kết mời.`;
+        confirmation = `🚪 Mình đã mời ${name} ra ngoài hóng gió nha~ Bạn ấy có thể vào lại bằng link mời.`;
     } else if (action === 'ban') {
         response = await api.banChatMember(params);
-        confirmation = `Đã cấm ${name} khỏi nhóm. ID để gỡ cấm: ${targetId}.`;
+        confirmation = `🚪 Cạch! Mình đã ban ${name} khỏi nhóm rồi. Cửa đóng còn lẹ hơn lúc mình mở kho IPA~\nĐể mở cửa lại, admin dùng /unban ${targetId}.`;
     } else if (action === 'unban') {
         if (status !== 'kicked') {
             return sender.sendPlainText('Thành viên này hiện không bị cấm.');
         }
         response = await api.unbanChatMember({ ...params, only_if_banned: true });
-        confirmation = `Đã gỡ cấm ${name}. Thành viên có thể tham gia lại.`;
+        confirmation = `🔓 Cạch, mở cửa rồi nè~ Mình đã gỡ ban cho ${name}. Bạn ấy có thể vào nhóm lại nha.`;
     } else {
         if (message.chat.type !== 'supergroup') {
             return sender.sendPlainText('Telegram chỉ hỗ trợ mute thành viên trong supergroup.');
@@ -422,7 +432,9 @@ async function moderate(
             use_independent_chat_permissions: true,
             ...(mute ? { until_date: Math.floor(Date.now() / 1000) + minutes * 60 } : {}),
         });
-        confirmation = mute ? `Đã mute ${name} trong ${minutes} phút.` : `Đã mở lại quyền nhắn cho ${name}.`;
+        confirmation = mute
+            ? `🤫 Suỵt~ Mình đã mute ${name} trong ${minutes} phút. Cho cái mic đi uống trà xíu nha 🍵`
+            : `🎙️ Mic đi uống trà về rồi nè~ ${name} nhắn lại được rồi nhé.`;
     }
     const result = await telegramOK(response);
     if (result) {
@@ -469,7 +481,7 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
     const prefix = `group:management:${message.chat.id}:`;
     const showRulesOnJoin = message.chat.id === SHARE_DO_CHUA_ID;
     const rulesKey = `${prefix}${showRulesOnJoin ? 'rules:ipa-free' : 'rules'}`;
-    const welcomeKey = `${prefix}${showRulesOnJoin ? 'welcome:with-rules' : 'welcome'}`;
+    const welcomeKey = `${prefix}${showRulesOnJoin ? 'welcome:anime' : 'welcome'}`;
     const sender = context.senderForMessage(message);
     const api = sender.api;
     try {
@@ -487,10 +499,8 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
             if (!welcomeEnabled || !names.length) {
                 return null;
             }
-            const savedWelcome = await ENV.DATABASE.get(welcomeKey);
-            const previousWelcome =
-                showRulesOnJoin && savedWelcome === null ? await ENV.DATABASE.get(`${prefix}welcome`) : null;
-            const template = savedWelcome ?? (previousWelcome || groupWelcome);
+            const template =
+                (await ENV.DATABASE.get(welcomeKey)) ?? (showRulesOnJoin ? shareDoChuaWelcome : groupWelcome);
             if (!template) {
                 return null;
             }

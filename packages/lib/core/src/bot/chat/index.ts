@@ -28,7 +28,9 @@ export async function chatWithMessage(
         const config = ENV.CONFIG;
         const agent = loadChatLLM(config);
         if (agent === null) {
-            return sender.sendPlainText('LLM is not enable');
+            return sender.sendPlainText(
+                'Ui, mình chưa có mô hình AI để trò chuyện. Nhờ chủ bot chọn mô hình trong /models giúp mình nha 🌱',
+            );
         }
         void sender.api.sendChatAction({ chat_id: message.chat.id, action: 'typing' }).catch(console.error);
 
