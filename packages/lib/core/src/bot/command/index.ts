@@ -309,6 +309,7 @@ export function commandsBindScope(): Record<string, Telegram.SetMyCommandsParams
     const privateCommands = scopeCommandMap.get('all_private_chats')!;
     if (ENV.DATABASE?.list) {
         add(privateCommands, 'ipa', 'Mở danh sách file IPA');
+        add(privateCommands, 'timipa', 'Tìm file IPA theo tên hoặc phiên bản');
         add(scopeCommandMap.get('all_group_chats')!, 'noiquy', GROUP_COMMAND_DESCRIPTIONS.noiquy);
         for (const [command, description] of Object.entries(GROUP_COMMAND_DESCRIPTIONS)) {
             add(scopeCommandMap.get('all_chat_administrators')!, command, description);
@@ -318,6 +319,7 @@ export function commandsBindScope(): Record<string, Telegram.SetMyCommandsParams
                 const commands = scopeCommandMap.get(scope)!;
                 add(commands, 'start', descriptions.start);
                 add(commands, 'ipa', 'Mở kho IPA trong chat riêng');
+                add(commands, 'timipa', 'Tìm file IPA theo tên hoặc phiên bản');
             }
         }
     }

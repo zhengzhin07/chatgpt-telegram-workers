@@ -5,6 +5,7 @@ import { MessageSender } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat } from '../auth';
 import { reportAfk, setAfk } from '../toolkit/afk';
 import { QUOTES } from '../toolkit/content';
+import { inspectIosApp, inspectIosLink, recentIosReleases, searchIosApps } from '../toolkit/ios';
 import { TOOLKIT_COMMANDS, toolkitPage } from '../toolkit/menu';
 import { readNotes, writeNote } from '../toolkit/notes';
 import {
@@ -171,6 +172,16 @@ async function toolkitCallback(query: Telegram.CallbackQuery, context: WorkerCon
             return sender.sendPlainText(QUOTES[Math.floor(Math.random() * QUOTES.length)]);
         case 'lotus':
             return searchImages(sender, 'hoa sen');
+        case 'ios_widget_apps':
+            return searchIosApps(sender, 'Widgetsmith');
+        case 'ios_video_apps':
+            return searchIosApps(sender, 'CapCut');
+        case 'ios_photo_apps':
+            return searchIosApps(sender, 'Lightroom');
+        case 'ios_releases':
+            return recentIosReleases(sender);
+        case 'ios_link_example':
+            return inspectIosLink(sender, 'https://apps.apple.com/vn/app/id1523682319?utm_source=telegram');
         case 'rate_usd':
             return exchange(sender, '10 USD VND');
         case 'rate_jpy':
@@ -244,6 +255,16 @@ export async function handleToolkit(update: Telegram.Update, context: WorkerCont
         switch (menuLink ? 'tienich' : command) {
             case 'tienich':
                 return sendToolkitPage(sender, message, 'home');
+            case 'ios':
+                return sendToolkitPage(sender, message, 'ios_lab');
+            case 'appvn':
+                return args ? await searchIosApps(sender, args) : sendToolkitPage(sender, message, 'ios_apps');
+            case 'checkapp':
+                return await inspectIosApp(sender, args);
+            case 'iosmoi':
+                return await recentIosReleases(sender);
+            case 'linkios':
+                return args ? await inspectIosLink(sender, args) : sendToolkitPage(sender, message, 'ios_links');
             case 'getid':
                 return sendId(sender, message.from, message.chat.id, message.reply_to_message);
             case 'ghichu':

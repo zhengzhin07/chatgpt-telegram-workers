@@ -10,6 +10,8 @@ const PAGE_SIZE = 10;
 const OPEN_LIBRARY = 'ipa:open';
 const FILE_ACTION = /^ipa:file:([a-f0-9]{32})$/;
 const PAGE_ACTION = /^ipa:page:(\d{1,8})$/;
+const FILE_LINK = /^\/start\s+ipa_file_([a-f0-9]{32})$/;
+const SEARCH = /^\/timipa(?:@([a-z0-9_]+))?(?:\s+([\s\S]+))?$/i;
 
 interface IpaFile {
     name: string;
@@ -44,7 +46,7 @@ async function saveFile(message: Telegram.Message, context: WorkerContext): Prom
     }
 }
 
-async function libraryPage(page: number): Promise<{ text: string; reply_markup?: Telegram.InlineKeyboardMarkup }> {
+async function libraryFiles(): Promise<{ id: string; name: string }[]> {
     const database = ENV.DATABASE;
     const files: { id: string; name: string }[] = [];
     let cursor: string | undefined;
@@ -58,6 +60,11 @@ async function libraryPage(page: number): Promise<{ text: string; reply_markup?:
         }
         cursor = result.list_complete ? undefined : result.cursor;
     } while (cursor);
+    return files.sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }) || a.id.localeCompare(b.id));
+}
+
+async function libraryPage(page: number): Promise<{ text: string; reply_markup?: Telegram.InlineKeyboardMarkup }> {
+    const files = await libraryFiles();
     if (!files.length) {
         return {
             text: [
@@ -68,7 +75,6 @@ async function libraryPage(page: number): Promise<{ text: string; reply_markup?:
             reply_markup: { inline_keyboard: IOS_SOURCES.map(([text, url]) => [{ text, url }]) },
         };
     }
-    files.sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }) || a.id.localeCompare(b.id));
     const pages = Math.ceil(files.length / PAGE_SIZE);
     const current = Math.min(page, pages - 1);
     const keyboard: Telegram.InlineKeyboardButton[][] = files
@@ -86,9 +92,55 @@ async function libraryPage(page: number): Promise<{ text: string; reply_markup?:
     }
     keyboard.push([{ text: '🍏 Nguồn app iOS chính thức', callback_data: 'toolkit:ios' }]);
     return {
-        text: `Danh sách file IPA (${current + 1}/${pages})\nChạm vào tên file để bot gửi cho bạn.`,
+        text: `Danh sách file IPA (${current + 1}/${pages})\nChạm tên file để nhận. Tìm nhanh bằng /timipa kèm tên hoặc phiên bản.`,
         reply_markup: { inline_keyboard: keyboard },
     };
+}
+
+function searchable(value: string): string {
+    return value
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/\p{Mark}+/gu, '')
+        .replace(/đ/g, 'd');
+}
+
+async function searchLibrary(sender: MessageSender, text: string, botName?: string): Promise<Response> {
+    const query = text.trim();
+    if (!query || query.length > 80) {
+        return sender.sendPlainText('Gõ /timipa tên hoặc phiên bản cần tìm. Ví dụ /timipa 3105 3.0.');
+    }
+    const terms = searchable(query).split(/\s+/);
+    const matches = (await libraryFiles()).filter(file => {
+        const name = searchable(file.name);
+        return terms.every(term => name.includes(term));
+    });
+    const keyboard: Telegram.InlineKeyboardButton[][] = matches
+        .slice(0, PAGE_SIZE)
+        .map(file => [
+            botName
+                ? { text: file.name, url: `https://t.me/${botName}?start=ipa_file_${file.id}` }
+                : { text: file.name, callback_data: `ipa:file:${file.id}` },
+        ]);
+    keyboard.push([{ text: '🍏 Nguồn app iOS chính thức', callback_data: 'toolkit:ios' }]);
+    const summary = matches.length
+        ? `Tìm được ${matches.length} tệp.${matches.length > PAGE_SIZE ? ` Hiện ${PAGE_SIZE} tệp đầu, hãy thêm tên hoặc số bản để lọc hẹp.` : ''}`
+        : 'Mình chưa tìm thấy tệp này. Bạn có thể thử một phần tên hoặc mở nguồn app iOS chính thức.';
+    return sender.sendRawMessage({
+        chat_id: sender.context.chat_id,
+        text: `🔎 Kho IPA · ${query}\n\n${summary}${botName && matches.length ? '\nChạm tên file để nhận trong chat riêng.' : ''}`,
+        reply_markup: { inline_keyboard: keyboard },
+    });
+}
+
+async function sendLibraryFile(sender: MessageSender, id: string): Promise<Response> {
+    const saved = await ENV.DATABASE.get(`${FILE_PREFIX}${id}`);
+    if (!saved) {
+        return sender.sendPlainText('File IPA này không còn trong danh sách.');
+    }
+    const file = JSON.parse(saved) as IpaFile;
+    const response = await sender.api.sendDocument({ chat_id: sender.context.chat_id, document: file.fileId });
+    return response.ok ? response : sender.sendPlainText('Bot chưa gửi được file IPA. Bạn thử lại nhé.');
 }
 
 async function handleLibraryButton(query: Telegram.CallbackQuery, context: WorkerContext): Promise<Response | null> {
@@ -109,13 +161,7 @@ async function handleLibraryButton(query: Telegram.CallbackQuery, context: Worke
     await api.answerCallbackQuery({ callback_query_id: query.id }).catch(() => undefined);
     try {
         if (fileMatch) {
-            const saved = await ENV.DATABASE.get(`${FILE_PREFIX}${fileMatch[1]}`);
-            if (!saved) {
-                return sender.sendPlainText('File IPA này không còn trong danh sách.');
-            }
-            const file = JSON.parse(saved) as IpaFile;
-            const response = await api.sendDocument({ chat_id: message.chat.id, document: file.fileId });
-            return response.ok ? response : sender.sendPlainText('Bot chưa gửi được file IPA. Bạn thử lại nhé.');
+            return await sendLibraryFile(sender, fileMatch[1]);
         }
         const page = await libraryPage(pageMatch ? Number(pageMatch[1]) : 0);
         const params = { chat_id: message.chat.id, ...page };
@@ -141,12 +187,33 @@ export async function handleIpaLibrary(update: Telegram.Update, context: WorkerC
     const text = message.text?.trim() || '';
     const groupCommand = /^\/(start|ipa)(?:@([a-z0-9_]+))?$/i.exec(text);
     const settings = ENV.CONFIG.settings;
-    if (
-        groupCommand &&
+    const privateChat = message.chat.type === 'private';
+    const allowedGroup =
         isGroupChat(message.chat.type) &&
         (settings.allowAllUsers ||
-            (settings.groupChatBotEnable && settings.allowedGroupIds.includes(String(message.chat.id))))
-    ) {
+            (settings.groupChatBotEnable && settings.allowedGroupIds.includes(String(message.chat.id))));
+    const search = SEARCH.exec(text);
+    if (search && (privateChat || allowedGroup)) {
+        const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
+        try {
+            let name: string | undefined;
+            if (allowedGroup || search[1]) {
+                const bot = await sender.api.getMeWithReturns();
+                name = bot.result?.username;
+                if (
+                    !name ||
+                    !/^[a-z0-9_]{5,32}$/i.test(name) ||
+                    (search[1] && search[1].toLowerCase() !== name.toLowerCase())
+                ) {
+                    return new Response(null);
+                }
+            }
+            return await searchLibrary(sender, search[2] || '', allowedGroup ? name : undefined);
+        } catch {
+            return sender.sendPlainText('Mình chưa tìm được trong kho IPA. Bạn thử lại nhé.');
+        }
+    }
+    if (groupCommand && allowedGroup) {
         const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
         try {
             const bot = await sender.api.getMeWithReturns();
@@ -175,9 +242,13 @@ export async function handleIpaLibrary(update: Telegram.Update, context: WorkerC
             return sender.sendPlainText('Mở chat riêng với mình rồi gửi /ipa để lấy file nhé.');
         }
     }
-    if (message.chat.type === 'private' && (text === '/ipa' || /^\/start\s+ipa$/i.test(text))) {
+    const fileLink = privateChat ? FILE_LINK.exec(text) : null;
+    if (privateChat && (fileLink || text === '/ipa' || /^\/start\s+ipa$/i.test(text))) {
         const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
         try {
+            if (fileLink) {
+                return await sendLibraryFile(sender, fileLink[1]);
+            }
             return await sender.sendRawMessage({ chat_id: message.chat.id, ...(await libraryPage(0)) });
         } catch {
             return sender.sendPlainText('Bot chưa mở được danh sách IPA. Bạn thử lại nhé.');

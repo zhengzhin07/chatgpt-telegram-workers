@@ -10,6 +10,11 @@ export const TOOLKIT_BUTTON: Telegram.InlineKeyboardButton = {
 
 export const TOOLKIT_COMMANDS = {
     tienich: 'Mở menu tiện ích',
+    ios: 'Mở Góc iPhone',
+    appvn: 'Tìm app chính thức tại App Store Việt Nam',
+    checkapp: 'Xem phiên bản và iOS tối thiểu từ link App Store',
+    iosmoi: 'Xem iOS và iPadOS mới từ Apple',
+    linkios: 'Xem tên miền và dọn tham số theo dõi khỏi link',
     getid: 'Xem ID Telegram của bạn hoặc của tin nhắn được trả lời',
     ghichu: 'Xem danh sách hoặc đọc một ghi chú',
     luughi: 'Lưu ghi chú theo tên',
@@ -37,6 +42,7 @@ const sections: Readonly<Record<string, ToolkitPageContent>> = {
     home: {
         text: '🧩 Hôm nay bạn muốn mình giúp gì?',
         rows: [
+            [['📱 Góc iPhone', 'ios_lab']],
             [
                 ['📎 Công cụ', 'tools'],
                 ['🎲 Giải trí', 'games'],

@@ -104,6 +104,104 @@ export function puzzlePage(action: string, now = Date.now()): ToolkitPageContent
 }
 
 export const CONTENT_PAGES: Readonly<Record<string, ToolkitPageContent>> = {
+    ios_lab: {
+        text: [
+            '📱 Góc iPhone',
+            'Kiểm tra app có hợp với bản iOS của máy, xem bản phát hành Apple vừa đăng hoặc tìm đúng phiên bản trong kho IPA.',
+            'Muốn đổi giao diện? Mục Widget và Phím tắt có công thức làm ngay trên iPhone.',
+        ].join('\n\n'),
+        rows: [
+            [
+                ['🔎 App Store VN', 'ios_apps'],
+                ['📦 Tìm trong kho IPA', 'ios_ipa'],
+            ],
+            [
+                ['🆕 Bản iOS mới', 'ios_releases'],
+                ['🔗 Kiểm tra link', 'ios_links'],
+            ],
+            [
+                ['✨ Widget & Phím tắt', 'ios_shortcuts'],
+                ['🍏 Nguồn app iOS', 'ios'],
+            ],
+        ],
+    },
+    ios_apps: {
+        text: [
+            '🔎 App Store Việt Nam',
+            'Chọn gợi ý để xem tên app, giá tải và iOS tối thiểu từ Apple.',
+            'Tìm app khác bằng /appvn tên ứng dụng. Muốn so với máy đang dùng, gửi /checkapp 1523682319 17.6 hoặc thay ID bằng link App Store.',
+        ].join('\n\n'),
+        rows: [
+            [
+                ['✨ Widget trang trí', 'ios_widget_apps'],
+                ['🎬 Dựng clip CapCut', 'ios_video_apps'],
+            ],
+            [['📷 Chỉnh ảnh Lightroom', 'ios_photo_apps']],
+        ],
+        parent: 'ios_lab',
+    },
+    ios_ipa: {
+        text: [
+            '📦 Tìm trong kho IPA của bot',
+            'Gõ /timipa tên ứng dụng hoặc thêm số phiên bản. Ví dụ /timipa 3105 3.0.',
+            'Trong nhóm, tên file là nút mở chat riêng. Khi Telegram hiện nút Start, bấm để bot gửi tệp.',
+        ].join('\n\n'),
+        parent: 'ios_lab',
+    },
+    ios_links: {
+        text: [
+            '🔗 Kiểm tra link trước khi chia sẻ',
+            'Gửi /linkios kèm đường dẫn để xem tên miền, nhận diện App Store, TestFlight hoặc Phím tắt iCloud và bỏ các tham số theo dõi phổ biến.',
+            'Bấm nút dưới để thử với một link App Store có tham số UTM.',
+        ].join('\n\n'),
+        rows: [[['Thử làm sạch link', 'ios_link_example']]],
+        parent: 'ios_lab',
+    },
+    ios_shortcuts: {
+        text: [
+            '✨ Làm đẹp và dùng iPhone gọn hơn',
+            'Chọn một thiết lập bên dưới. Các bước dùng tính năng sẵn có trên máy và có thể chỉnh theo sở thích của bạn.',
+        ].join('\n\n'),
+        rows: [
+            [
+                ['🧸 Màn hình nhỏ xinh', 'ios_widgets'],
+                ['🖼 Phím tắt ảnh JPG', 'ios_jpg'],
+            ],
+            [['🎧 Tập trung khi học', 'ios_focus']],
+        ],
+        links: [['Hướng dẫn Phím tắt của Apple', 'https://support.apple.com/guide/shortcuts/welcome/ios']],
+        parent: 'ios_lab',
+    },
+    ios_widgets: {
+        text: [
+            '🧸 Bố trí một màn hình gọn',
+            'Chạm giữ Màn hình chính đến khi các biểu tượng rung. Mở Sửa → Thêm tiện ích nếu phiên bản iOS của bạn có nút Sửa.',
+            'Thêm một widget Ảnh nhỏ ở trên và một widget Lịch ngay dưới. Chừa hàng cuối cho app hay mở như camera, nhạc và Telegram.',
+            'Nếu muốn đổi kiểu chữ hoặc chọn ảnh cụ thể, thử tìm Widgetsmith trong App Store.',
+        ].join('\n\n'),
+        rows: [[['🔎 Tra Widgetsmith', 'ios_widget_apps']]],
+        parent: 'ios_shortcuts',
+    },
+    ios_jpg: {
+        text: [
+            '🖼 Phím tắt đổi ảnh sang JPG',
+            '1. Trong app Phím tắt, bấm + rồi thêm tác vụ Chọn ảnh.',
+            '2. Thêm Chuyển đổi hình ảnh và chọn JPEG.',
+            '3. Thêm Lưu tệp hoặc Lưu vào album ảnh. Đặt tên phím tắt là Xuất JPG.',
+            'Khi cần gửi ảnh cho máy không đọc HEIC, chạy phím tắt rồi chọn ảnh muốn đổi.',
+        ].join('\n\n'),
+        parent: 'ios_shortcuts',
+    },
+    ios_focus: {
+        text: [
+            '🎧 Một giờ tập trung',
+            'Trong Cài đặt → Tập trung, tạo một chế độ tên Học. Chọn người và ứng dụng bạn muốn nhận thông báo.',
+            'Thêm lịch theo giờ học hoặc bật chế độ Học từ Trung tâm điều khiển khi bắt đầu.',
+            'Bạn có thể chọn một trang Màn hình chính chỉ có Ghi chú, Lịch và Nhạc để mở nhanh trong lúc học.',
+        ].join('\n\n'),
+        links: [['Hướng dẫn iPhone của Apple', 'https://support.apple.com/vi-vn/guide/iphone/welcome/ios']],
+        parent: 'ios_shortcuts',
+    },
     photos: {
         text: [
             '🖼 Góc ảnh Việt Nam',
@@ -205,6 +303,7 @@ export const CONTENT_PAGES: Readonly<Record<string, ToolkitPageContent>> = {
             'Mỗi nút mở trang của Apple hoặc của dự án để bạn xem cách cài.',
         ].join('\n\n'),
         links: IOS_SOURCES,
+        rows: [[['📱 Mở Góc iPhone', 'ios_lab']]],
         parent: 'tools',
     },
     about_guide: {

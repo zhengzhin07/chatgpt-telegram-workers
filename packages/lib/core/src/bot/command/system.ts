@@ -72,6 +72,7 @@ export class HelpCommandHandler implements CommandHandler {
         const isOwner = isPrivate && String(message.from?.id) === ENV.ADMIN_ID;
         let helpMsg = `${ENV.I18N.command.help.summary}\n`;
         helpMsg += '/tienich — Mở menu công cụ, ghi chú, trò chơi và quản lý nhóm\n';
+        helpMsg += '/ios — Tra App Store VN, bản iOS mới, link iPhone và mẹo Phím tắt\n';
         if (isPrivate) {
             helpMsg += '/start — Mở lời chào và các nút của bot\n';
         }

@@ -37,6 +37,27 @@ function fixture() {
         'fetch',
         vi.fn(async (input: string | URL, init?: RequestInit) => {
             const url = new URL(input);
+            if (url.hostname === 'itunes.apple.com') {
+                expect(url.searchParams.get('country')).toBe('VN');
+                return Response.json({
+                    results: [
+                        {
+                            trackId: 1523682319,
+                            trackName: 'Widgetsmith',
+                            minimumOsVersion: '15.0',
+                            version: '9.1',
+                            formattedPrice: 'Free',
+                        },
+                    ],
+                });
+            }
+            if (url.href === 'https://developer.apple.com/news/releases/rss/releases.rss') {
+                return new Response(`<rss><channel>
+                    <item><title><![CDATA[iOS 27.3 RC (24C65)]]></title><link>https://developer.apple.com/news/releases/release-rc/</link><pubDate>Mon, 07 Dec 2026 17:00:00 GMT</pubDate></item>
+                    <item><title>iOS 27.2 (24B100)</title><link>https://developer.apple.com/news/releases/release-ios/</link><pubDate>Mon, 30 Nov 2026 17:00:00 GMT</pubDate></item>
+                    <item><title>iPadOS 26.7.4 (23H226)</title><link>https://developer.apple.com/news/releases/release-ipados/</link><pubDate>Mon, 07 Dec 2026 17:00:00 GMT</pubDate></item>
+                </channel></rss>`);
+            }
             if (url.hostname === 'api.frankfurter.dev') {
                 return Response.json({ rate: 26000, date: '2026-12-14' });
             }
@@ -90,6 +111,44 @@ function fixture() {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('provides Vietnamese App Store lookup, compares iOS versions and distinguishes the Apple release tracks', async () => {
+    const bot = fixture();
+    await bot.send('/ios');
+    expect(bot.last()?.body).toMatchObject({ text: expect.stringContaining('Góc iPhone') });
+    await bot.tap('toolkit:ios_widget_apps');
+    expect(bot.last()?.body).toMatchObject({
+        text: expect.stringContaining('iOS 15.0 trở lên'),
+        reply_markup: {
+            inline_keyboard: expect.arrayContaining([
+                [{ text: 'Widgetsmith', url: 'https://apps.apple.com/vn/app/id1523682319' }],
+            ]),
+        },
+    });
+    await bot.send('/checkapp https://apps.apple.com/vn/app/widgetsmith/id1523682319 14.8.1');
+    expect(bot.last()?.body).toMatchObject({ text: expect.stringContaining('iOS 14.8.1 thấp hơn yêu cầu 15.0') });
+    await bot.send('/checkapp 1523682319 15');
+    expect(bot.last()?.body).toMatchObject({ text: expect.stringContaining('iOS 15 đáp ứng phiên bản tối thiểu') });
+    await bot.send('/iosmoi');
+    expect(bot.last()?.body).toMatchObject({
+        text: expect.stringMatching(/Bản phát hành[\s\S]*27\.2[\s\S]*Bản thử nghiệm hoặc RC[\s\S]*27\.3 RC/),
+    });
+});
+
+it('classifies exact iOS domains and removes tracking fields without opening the link', async () => {
+    const bot = fixture();
+    await bot.send('/linkios https://testflight.apple.com/join/abc12345?utm_source=group&keep=a%20b');
+    expect(bot.last()?.body).toMatchObject({
+        text: expect.stringContaining('https://testflight.apple.com/join/abc12345?keep=a%20b'),
+        link_preview_options: { is_disabled: true },
+    });
+    expect((bot.last()?.body as { text: string }).text).toContain('Lời mời vào bản beta TestFlight');
+    await bot.send('/linkios https://apps.apple.com.example.org/vn/app/id1523682319');
+    expect(bot.last()?.body).toMatchObject({
+        text: expect.stringContaining('Trang web\nTên miền · apps.apple.com.example.org'),
+    });
+    expect(bot.calls.map(call => call.method)).toEqual(['sendMessage', 'sendMessage']);
+});
 
 it('navigates menu buttons and runs real command routes with no owner access required', async () => {
     const bot = fixture();

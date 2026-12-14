@@ -149,6 +149,35 @@ it('opens the private IPA catalogue from group commands when the bot is public',
     });
 });
 
+it('finds stored IPA files by normalized name and delivers group results privately', async () => {
+    const bot = setup(true);
+    await bot.send(ADMIN, { document: { ...file(1), file_name: 'Sổ tay 3.0.ipa' } });
+    await bot.send(ADMIN, { document: { ...file(2), file_name: 'Sổ tay 2.0.ipa' } });
+    await bot.send(VISITOR, { text: '/timipa SO TAY 3.0' });
+    const privateResults = bot.last()?.params.reply_markup as Telegram.InlineKeyboardMarkup;
+    expect(privateResults.inline_keyboard[0][0]).toMatchObject({
+        text: 'Sổ tay 3.0.ipa',
+        callback_data: expect.stringMatching(/^ipa:file:/),
+    });
+    expect(JSON.stringify(privateResults)).not.toContain('Sổ tay 2.0.ipa');
+
+    await bot.send(VISITOR, {
+        chat: { type: 'supergroup', title: 'Nhóm', id: -100441 },
+        text: '/timipa@ipa_test_bot so tay 2.0',
+    });
+    const groupResult = (bot.last()!.params.reply_markup as Telegram.InlineKeyboardMarkup).inline_keyboard[0][0];
+    expect(groupResult).toMatchObject({
+        text: 'Sổ tay 2.0.ipa',
+        url: expect.stringContaining('https://t.me/ipa_test_bot?start=ipa_file_'),
+    });
+    expect(bot.last()?.method).toBe('sendMessage');
+    if (!('url' in groupResult) || !groupResult.url) {
+        throw new Error('Expected a Telegram deep link');
+    }
+    await bot.send(VISITOR, { text: `/start ${new URL(groupResult.url).searchParams.get('start')}` });
+    expect(bot.last()).toMatchObject({ method: 'sendDocument', params: { chat_id: VISITOR, document: 'file-2' } });
+});
+
 it('publishes IPA and moderation commands in the Telegram menus where they can be used', async () => {
     const bot = setup();
     await bot.send(ADMIN, { text: '/start' });
