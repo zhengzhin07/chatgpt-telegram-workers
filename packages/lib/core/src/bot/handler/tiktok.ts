@@ -4,6 +4,7 @@ import { ENV } from '@chatgpt-telegram-workers/config';
 import { isGroupChat } from '../auth';
 
 const ORIGIN = 'https://www.tiktok.com';
+const BACKUP_ORIGIN = 'https://www.tikwm.com';
 const PAGE_LIMIT = 3 * 1024 * 1024;
 const VIDEO_LIMIT = 20 * 1024 * 1024;
 const GROUP_REPLY_LIFETIME_MS = 60_000;
@@ -52,7 +53,14 @@ function isVideoCdn(url: URL): boolean {
     return (
         isHttps(url) &&
         (/^v\d[\w-]*\.tiktok\.com$/.test(url.hostname) ||
-            /\.(?:tiktokcdn(?:-us|-eu)?\.com|tiktokv\.com)$/.test(url.hostname))
+            /\.(?:tiktokcdn(?:-us|-eu)?\.com|tiktokv\.(?:com|us))$/.test(url.hostname))
+    );
+}
+
+function backupMedia(url: URL): boolean {
+    return (
+        isVideoCdn(url) ||
+        (isHttps(url) && url.origin === BACKUP_ORIGIN && url.pathname.startsWith('/video/media/wmplay/'))
     );
 }
 
@@ -163,10 +171,10 @@ function sourceCaption(url: URL, post?: TikTokPost): string {
         : caption;
 }
 
-async function download(source: string, id: string, pageUrl: URL): Promise<File> {
+async function download(source: URL, id: string, pageUrl: URL, allowMedia = isVideoCdn): Promise<File> {
     const { response } = await resolveResponse(
-        new URL(source),
-        url => (isVideoCdn(url) ? url : null),
+        source,
+        url => (allowMedia(url) ? url : null),
         { Referer: pageUrl.href },
         AbortSignal.timeout(10_000),
     );
@@ -180,6 +188,44 @@ async function download(source: string, id: string, pageUrl: URL): Promise<File>
         throw new Error('Invalid MP4');
     }
     return video;
+}
+
+async function downloadPublicVideo(source: string, id: string, pageUrl: URL): Promise<File> {
+    const official = new URL(source);
+    if (!isVideoCdn(official)) {
+        throw new Error('TikTok did not publish a recognized download URL');
+    }
+    try {
+        return await download(official, id, pageUrl);
+    } catch (error) {
+        if (error instanceof FileTooLarge) {
+            throw error;
+        }
+    }
+
+    // Ask the backup provider only after TikTok has published a download for this post.
+    const endpoint = new URL('/api/', BACKUP_ORIGIN);
+    endpoint.searchParams.set('url', pageUrl.href);
+    const response = await fetch(endpoint.href, {
+        headers: { Accept: 'application/json' },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error('TikTok backup provider unavailable');
+    }
+    const result = JSON.parse(await new Blob(await readLimited(response, 128 * 1024)).text()) as {
+        code?: number;
+        data?: { id?: string; wmplay?: string; wm_size?: number };
+    };
+    if (result.code !== 0 || result.data?.id !== id || typeof result.data.wmplay !== 'string' || !result.data.wmplay) {
+        throw new Error('No matching watermarked video at the backup provider');
+    }
+    if (typeof result.data.wm_size === 'number' && result.data.wm_size > VIDEO_LIMIT) {
+        throw new FileTooLarge();
+    }
+    return download(new URL(result.data.wmplay, BACKUP_ORIGIN), id, pageUrl, backupMedia);
 }
 
 export async function handleTikTok({ message }: Telegram.Update, context: WorkerContext): Promise<Response | null> {
@@ -231,7 +277,7 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
             }
             const publicDownload = post?.video?.downloadAddr || post?.video?.download?.url;
             if (!video && typeof publicDownload === 'string' && publicDownload) {
-                video = await download(publicDownload, id, source);
+                video = await downloadPublicVideo(publicDownload, id, source);
             }
         } else {
             await response.body?.cancel();

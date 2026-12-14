@@ -4,6 +4,7 @@ import { ENV } from '@chatgpt-telegram-workers/config';
 import type { MessageSender, TelegramBotAPI } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat } from '../auth';
 import { groupMemberProfile, normalizeMemberName, type GroupMemberDirectory } from '../group-member-directory';
+import { SHARE_DO_CHUA_ID, SHARE_DO_CHUA_RULES } from './share-do-chua-rules';
 
 export const GROUP_COMMAND_DESCRIPTIONS = {
     xoa: 'Xóa tin nhắn được trả lời',
@@ -466,6 +467,9 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
         return null;
     }
     const prefix = `group:management:${message.chat.id}:`;
+    const showRulesOnJoin = message.chat.id === SHARE_DO_CHUA_ID;
+    const rulesKey = `${prefix}${showRulesOnJoin ? 'rules:ipa-free' : 'rules'}`;
+    const welcomeKey = `${prefix}${showRulesOnJoin ? 'welcome:with-rules' : 'welcome'}`;
     const sender = context.senderForMessage(message);
     const api = sender.api;
     try {
@@ -475,21 +479,38 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
                 return null;
             }
         }
-        const enabled = (await ENV.DATABASE.get(`${prefix}enabled`)) === '1';
-        if (!enabled && !command) {
-            return null;
-        }
+        const setting = await ENV.DATABASE.get(`${prefix}enabled`);
+        const enabled = setting === '1';
+        const welcomeEnabled = enabled || (showRulesOnJoin && setting !== '0');
         if (message.new_chat_members?.length) {
             const names = message.new_chat_members.filter(user => !user.is_bot).map(userName);
-            const template = (await ENV.DATABASE.get(`${prefix}welcome`)) ?? groupWelcome;
-            if (!names.length || !template) {
+            if (!welcomeEnabled || !names.length) {
+                return null;
+            }
+            const savedWelcome = await ENV.DATABASE.get(welcomeKey);
+            const previousWelcome =
+                showRulesOnJoin && savedWelcome === null ? await ENV.DATABASE.get(`${prefix}welcome`) : null;
+            const template = savedWelcome ?? (previousWelcome || groupWelcome);
+            if (!template) {
                 return null;
             }
             const title = ('title' in message.chat && message.chat.title) || 'nhóm';
             const welcome = String(template).replace(/\{ten\}|\{nhom\}/g, token =>
                 token === '{ten}' ? names.join(', ') : title,
             );
-            return sender.sendPlainText(welcome);
+            if (!showRulesOnJoin) {
+                return sender.sendPlainText(welcome);
+            }
+            const destination = { chat_id: message.chat.id, message_thread_id: message.message_thread_id };
+            const greeting = await sender.sendRawMessage({ ...destination, text: welcome });
+            if (!(await telegramOK(greeting))) {
+                return greeting;
+            }
+            const rules = (await ENV.DATABASE.get(rulesKey)) || SHARE_DO_CHUA_RULES;
+            return sender.sendRawMessage({ ...destination, text: rules });
+        }
+        if (!enabled && !command) {
+            return null;
         }
         if (!command) {
             if (message.from?.is_bot || message.sender_chat) {
@@ -526,15 +547,17 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
             return null;
         }
         if (command === 'noiquy') {
-            const rules = await ENV.DATABASE.get(`${prefix}rules`);
+            const rules = await ENV.DATABASE.get(rulesKey);
             return sender.sendPlainText(
                 rules ||
-                    `${RULES_SAMPLE}${enabled ? '' : '\n\nQuản trị viên có thể /datnoiquy để đặt nội quy riêng và /quanlynhom bat để bật tính năng trong nhóm.'}`,
+                    (showRulesOnJoin
+                        ? SHARE_DO_CHUA_RULES
+                        : `${RULES_SAMPLE}${enabled ? '' : '\n\nQuản trị viên có thể /datnoiquy để đặt nội quy riêng và /quanlynhom bat để bật tính năng trong nhóm.'}`),
             );
         }
         if (command === 'quanlynhom' && !args) {
             return sender.sendPlainText(
-                `${GROUP_MANAGEMENT_HELP}\n\nLọc và lời chào tự động đang ${enabled ? 'bật' : 'tắt'}.`,
+                `${GROUP_MANAGEMENT_HELP}\n\nLọc tự động đang ${enabled ? 'bật' : 'tắt'}. Lời chào tự động đang ${welcomeEnabled ? 'bật' : 'tắt'}.`,
             );
         }
         const caller = message.from;
@@ -626,7 +649,11 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
                     );
                 }
                 if (args === 'tat') {
-                    await ENV.DATABASE.delete(`${prefix}enabled`);
+                    if (showRulesOnJoin) {
+                        await ENV.DATABASE.put(`${prefix}enabled`, '0');
+                    } else {
+                        await ENV.DATABASE.delete(`${prefix}enabled`);
+                    }
                     return sender.sendPlainText('Đã tắt lọc và lời chào tự động.');
                 }
                 return sender.sendPlainText('Dùng /quanlynhom bat hoặc /quanlynhom tat.');
@@ -636,7 +663,7 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
                     return sender.sendPlainText(`Dùng /${command} <nội dung tối đa 1500 ký tự>.`);
                 }
                 const rules = command === 'datnoiquy';
-                await ENV.DATABASE.put(`${prefix}${rules ? 'rules' : 'welcome'}`, !rules && args === 'tat' ? '' : args);
+                await ENV.DATABASE.put(rules ? rulesKey : welcomeKey, !rules && args === 'tat' ? '' : args);
                 return sender.sendPlainText(rules ? 'Đã lưu nội quy.' : 'Đã cập nhật lời chào.');
             }
             case 'tukhoa':

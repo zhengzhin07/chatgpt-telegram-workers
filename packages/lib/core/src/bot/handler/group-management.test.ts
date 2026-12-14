@@ -4,6 +4,7 @@ import { ENV } from '@chatgpt-telegram-workers/config';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { GroupMemberDirectory, GroupMemberProfile } from '../group-member-directory';
 import { handleUpdate } from './index';
+import { SHARE_DO_CHUA_ID, SHARE_DO_CHUA_RULES } from './share-do-chua-rules';
 
 const TOKEN = '123:TEST';
 const GROUP = -100123;
@@ -95,6 +96,7 @@ function fixture() {
     return {
         calls,
         members,
+        records,
         reply: () => calls.filter(call => call.method === 'sendMessage').at(-1)?.payload.text,
         async send(text: string, from = MEMBER, data: Partial<Telegram.Message> = {}) {
             const message_id = nextId++;
@@ -124,6 +126,29 @@ function fixture() {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('greets new members and then posts the supplied Share đồ chùa rules in the same chat', async () => {
+    const bot = fixture();
+    const chat = { id: SHARE_DO_CHUA_ID, type: 'supergroup', title: 'Share đồ chùa' } as const;
+    const prefix = `group:management:${chat.id}:`;
+    bot.records.set(`${prefix}rules`, 'Nội quy trước đó.');
+    bot.records.set(`${prefix}welcome`, '🌸 Chào {ten} đến với {nhom}!');
+    await bot.send('', ADMIN, { chat, new_chat_members: [bot.member(MEMBER, 'Tuấn')], message_thread_id: 9 });
+    const sent = bot.calls.filter(call => call.method === 'sendMessage').map(call => call.payload);
+    expect(sent).toEqual([
+        { chat_id: chat.id, message_thread_id: 9, text: '🌸 Chào Tuấn đến với Share đồ chùa!' },
+        { chat_id: chat.id, message_thread_id: 9, text: SHARE_DO_CHUA_RULES },
+    ]);
+    await bot.send('/noiquy', MEMBER, { chat });
+    expect(bot.reply()).toBe(SHARE_DO_CHUA_RULES);
+    await bot.send('/datnoiquy Nội quy mới.', ADMIN, { chat });
+    await bot.send('', ADMIN, { chat, new_chat_members: [bot.member(MEMBER)] });
+    expect(bot.reply()).toBe('Nội quy mới.');
+    await bot.send('/quanlynhom tat', ADMIN, { chat });
+    const before = bot.calls.length;
+    await bot.send('', ADMIN, { chat, new_chat_members: [bot.member(MEMBER)] });
+    expect(bot.calls).toHaveLength(before);
+});
 
 it('bans by a known Vietnamese name immediately and can unban by username without a reply', async () => {
     const bot = fixture();

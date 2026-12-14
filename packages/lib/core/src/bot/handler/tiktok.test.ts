@@ -10,6 +10,9 @@ const ID = '7039716639834656002';
 const PAGE = `https://www.tiktok.com/@creator/video/${ID}`;
 const SHORT = 'https://vt.tiktok.com/example/';
 const CDN = 'https://v16-webapp-prime.tiktok.com/video.mp4';
+const BACKUP = `https://www.tikwm.com/api/?url=${encodeURIComponent(PAGE)}`;
+const BACKUP_CDN = 'https://api16-normal-useast5.tiktokv.us/video/play';
+const BACKUP_MEDIA = 'https://v45-lite.tiktokcdn-us.com/video.mp4';
 const GROUP: Telegram.Chat = { id: -1001441, type: 'supergroup', title: 'Nhóm thử' };
 
 function page(overrides: Record<string, unknown> = {}, downloadAddr = CDN) {
@@ -163,6 +166,44 @@ it('sends attribution without downloading a playback URL if the creator has no p
     expect(bot.requests).toEqual([PAGE]);
     expect(bot.telegram[0]).toMatchObject({ method: 'sendMessage', body: { text: expect.stringContaining(PAGE) } });
     expect(bot.telegram[0].body).toMatchObject({ text: expect.stringContaining('Tác giả thử · @creator') });
+});
+
+it('posts the watermarked video when the public TikTok download is denied by its first CDN', async () => {
+    const bot = fixture(url => {
+        if (url === PAGE) return page();
+        if (url === CDN) return new Response(null, { status: 403 });
+        if (url === BACKUP)
+            return Response.json({
+                code: 0,
+                data: {
+                    id: ID,
+                    wmplay: BACKUP_CDN,
+                    play: 'https://untrusted.test/no-watermark.mp4',
+                    wm_size: 12,
+                },
+            });
+        if (url === BACKUP_CDN) return new Response(null, { status: 302, headers: { Location: BACKUP_MEDIA } });
+        expect(url).toBe(BACKUP_MEDIA);
+        return new Response(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 0, 0, 0, 0]), {
+            headers: { 'Content-Type': 'video/mp4' },
+        });
+    });
+    await bot.send(PAGE);
+    expect(bot.requests).toEqual([PAGE, CDN, BACKUP, BACKUP_CDN, BACKUP_MEDIA]);
+    expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo']);
+    expect(String((bot.telegram[0].body as FormData).get('caption'))).toContain(PAGE);
+});
+
+it('does not send another video when the backup provider returns a different video ID', async () => {
+    const bot = fixture(url => {
+        if (url === PAGE) return page();
+        if (url === CDN) return new Response(null, { status: 403 });
+        expect(url).toBe(BACKUP);
+        return Response.json({ code: 0, data: { id: 'dubious-id', wmplay: BACKUP_CDN } });
+    });
+    await bot.send(PAGE);
+    expect(bot.requests).toEqual([PAGE, CDN, BACKUP]);
+    expect(bot.telegram.map(call => call.method)).toEqual(['sendMessage']);
 });
 
 it('can attach source information to a video supplied by the owner when TikTok does not provide a download', async () => {
