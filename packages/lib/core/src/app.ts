@@ -59,6 +59,19 @@ function html(body: string): Response {
     });
 }
 
+async function publishCommandMenus(api: ReturnType<typeof createTelegramBotAPI>) {
+    const menus = await Promise.all(
+        Object.entries(commandsBindScope()).map(async ([scope, params]) => {
+            const result = await api
+                .setMyCommands(params)
+                .then(response => response.json())
+                .catch(() => ({ ok: false, description: 'Could not register Telegram commands' }));
+            return [scope, result] as const;
+        }),
+    );
+    return Object.fromEntries(menus);
+}
+
 /** 绑定 webhook 与命令:返回 Telegram setWebhook / setMyCommands / setChatMenuButton 的结果。 */
 async function bindWebhook(domain: string): Promise<unknown> {
     const token = ENV.TELEGRAM_TOKEN;
@@ -91,14 +104,8 @@ async function bindWebhook(domain: string): Promise<unknown> {
             })
             .then(res => res.json())
             .catch(e => errorToString(e)),
-        commands: {},
+        commands: await publishCommandMenus(api),
     };
-    for (const [scope, data] of Object.entries(commandsBindScope())) {
-        result.commands[scope] = await api
-            .setMyCommands(data)
-            .then(res => res.json())
-            .catch(e => errorToString(e));
-    }
     // 把聊天菜单按钮绑定为管理后台 Mini App,点击输入框旁的菜单即可打开
     result.menuButton = await api
         .setChatMenuButton({
@@ -126,18 +133,18 @@ async function bindWebHook(domain: string): Promise<unknown> {
     };
 }
 
-async function restoreButtonUpdates(request: Request, token: string, message: Telegram.Message | undefined) {
-    if (
-        token !== ENV.TELEGRAM_TOKEN ||
-        !message?.from ||
-        message.from.is_bot ||
-        String(message.from.id) !== ENV.ADMIN_ID ||
-        message.chat.type !== 'private' ||
-        !/^\/start(?:\s|$)/.test(message.text?.trim() || '')
-    ) {
-        return;
-    }
+function isOwnerStart(token: string, message: Telegram.Message | undefined): boolean {
+    return (
+        token === ENV.TELEGRAM_TOKEN &&
+        !!message?.from &&
+        !message.from.is_bot &&
+        String(message.from.id) === ENV.ADMIN_ID &&
+        message.chat.type === 'private' &&
+        /^\/start(?:\s|$)/.test(message.text?.trim() || '')
+    );
+}
 
+async function restoreButtonUpdates(request: Request, token: string) {
     try {
         const api = createTelegramBotAPI(token);
         const { result: webhook } = await api.getWebhookInfoWithReturns();
@@ -178,7 +185,15 @@ async function telegramWebhook(request: Request, token: string): Promise<Respons
             }
         }
         const body = (await request.json()) as Telegram.Update;
-        await restoreButtonUpdates(request, token, body.message);
+        if (isOwnerStart(token, body.message)) {
+            const [, menus] = await Promise.all([
+                restoreButtonUpdates(request, token),
+                publishCommandMenus(createTelegramBotAPI(token)),
+            ]);
+            if (Object.values(menus).some(menu => !(menu as { ok?: boolean }).ok)) {
+                console.warn('Could not update one or more Telegram command menus');
+            }
+        }
         return makeResponse200(await handleUpdate(token, body));
     } catch (e) {
         console.error(e);

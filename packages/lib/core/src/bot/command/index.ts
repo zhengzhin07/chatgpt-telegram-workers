@@ -3,9 +3,11 @@ import type * as Telegram from 'telegram-bot-api-types';
 import type { WorkerContext } from '../context';
 import type { CommandHandler } from './types';
 import { ENV, type ConfigPatchRole, assertPatchAllowedFor } from '@chatgpt-telegram-workers/config';
+import { loadI18n } from '@chatgpt-telegram-workers/i18n';
 import { executeRequest, formatInput } from '@chatgpt-telegram-workers/plugins';
 import { MessageSender } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat } from '../auth';
+import { GROUP_COMMAND_DESCRIPTIONS } from '../handler/group-management';
 import { loadChatRoleWithContext } from './auth';
 import { applyConfigShortcut, isConfigShortcutValue, parseConfigShortcut } from './env-shortcut';
 import { MENU_COMMANDS } from './menu-commands';
@@ -272,31 +274,52 @@ export async function handleCommandMessage(
 }
 
 export function commandsBindScope(): Record<string, Telegram.SetMyCommandsParams> {
-    const scopeCommandMap: Record<string, Telegram.BotCommand[]> = {
-        all_private_chats: [],
-        all_group_chats: [],
-        all_chat_administrators: [],
+    type CommonScope = 'default' | 'all_private_chats' | 'all_group_chats' | 'all_chat_administrators';
+    const scopeCommandMap = new Map<CommonScope, Telegram.BotCommand[]>([
+        ['all_private_chats', []],
+        ['all_group_chats', []],
+        ['all_chat_administrators', []],
+    ]);
+    const descriptions: Record<string, string> = {
+        ...loadI18n('vi').command.help,
+        start: 'Mở lời chào và các nút của bot',
+        setenv: 'Đổi một cài đặt của bot',
+        setenvs: 'Đổi nhiều cài đặt của bot',
+        delenv: 'Khôi phục một cài đặt mặc định',
     };
+    const ownerCommands: Telegram.BotCommand[] = [];
+    const hidden = new Set(ENV.CONFIG.settings.hideCommandButtons.map(command => command.replace(/^\//, '')));
+    function add(commands: Telegram.BotCommand[], name: string, description: string) {
+        const command = name.replace(/^\//, '');
+        if (
+            !/^[a-z0-9_]{1,32}$/.test(command) ||
+            hidden.has(command) ||
+            commands.some(item => item.command === command)
+        ) {
+            return;
+        }
+        const label = description.trim() || `Chạy lệnh /${command}`;
+        commands.push({ command, description: Array.from(label).slice(0, 256).join('') });
+    }
+
+    const privateCommands = scopeCommandMap.get('all_private_chats')!;
+    if (ENV.DATABASE?.list) {
+        add(privateCommands, 'ipa', 'Mở danh sách file IPA');
+        add(scopeCommandMap.get('all_group_chats')!, 'noiquy', GROUP_COMMAND_DESCRIPTIONS.noiquy);
+        for (const [command, description] of Object.entries(GROUP_COMMAND_DESCRIPTIONS)) {
+            add(scopeCommandMap.get('all_chat_administrators')!, command, description);
+        }
+    }
     for (const cmd of SYSTEM_COMMANDS) {
-        // 菜单只保留白名单内的系统命令,其余命令仍可输入触发(/start、/version 等)
-        if (!MENU_COMMANDS.includes(cmd.command)) {
+        const description = descriptions[cmd.command.substring(1)] || '';
+        if (cmd.privileged) {
+            add(ownerCommands, cmd.command, description);
             continue;
         }
-        if (ENV.CONFIG.settings.hideCommandButtons.includes(cmd.command)) {
-            continue;
-        }
-        if (cmd.scopes) {
-            for (const scope of cmd.scopes) {
-                if (!scopeCommandMap[scope]) {
-                    scopeCommandMap[scope] = [];
-                }
-                const desc = ENV.I18N.command.help[cmd.command.substring(1)] || '';
-                if (desc) {
-                    scopeCommandMap[scope].push({
-                        command: cmd.command,
-                        description: desc,
-                    });
-                }
+        for (const scope of cmd.scopes ?? []) {
+            const commands = scopeCommandMap.get(scope as CommonScope);
+            if (commands) {
+                add(commands, cmd.command, description);
             }
         }
     }
@@ -309,26 +332,32 @@ export function commandsBindScope(): Record<string, Telegram.SetMyCommandsParams
             .map(p => ({ command: p.command, description: p.description, scope: p.scope })),
     ];
     for (const config of extras) {
-        if (!config.scope?.length) {
-            continue;
-        }
-        for (const scope of config.scope) {
-            if (!scopeCommandMap[scope]) {
-                scopeCommandMap[scope] = [];
+        for (const scope of config.scope ?? []) {
+            if (scope === 'default' && !scopeCommandMap.has(scope)) {
+                scopeCommandMap.set(scope, []);
             }
-            scopeCommandMap[scope].push({
-                command: config.command,
-                description: config.description || '',
-            });
+            const commands = scopeCommandMap.get(scope as CommonScope);
+            if (commands) {
+                add(commands, config.command, config.description);
+            }
         }
     }
     const result: Record<string, Telegram.SetMyCommandsParams> = {};
-    for (const scope in scopeCommandMap) {
+    for (const [scope, commands] of scopeCommandMap) {
         result[scope] = {
-            commands: scopeCommandMap[scope],
-            scope: {
-                type: scope,
-            },
+            commands: commands.slice(0, 100),
+            scope: { type: scope },
+        };
+    }
+    const ownerId = Number(ENV.ADMIN_ID);
+    if (Number.isSafeInteger(ownerId) && ownerId > 0) {
+        const commands = [...privateCommands];
+        for (const entry of ownerCommands) {
+            add(commands, entry.command, entry.description);
+        }
+        result.owner = {
+            commands: commands.slice(0, 100),
+            scope: { type: 'chat', chat_id: ownerId },
         };
     }
     return result;

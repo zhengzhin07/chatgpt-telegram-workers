@@ -189,15 +189,38 @@ async function run(): Promise<void> {
                 }),
             );
             const before = telegram.callsFor('setWebhook').length;
+            const menusBefore = telegram.callsFor('setMyCommands').length;
             await botClient.sendUpdate(
                 textMessage({ chatId: WHITELIST_USER, userId: WHITELIST_USER, text: '/start' }),
                 SECRET_TOKEN,
             );
             s.expectEq('visitors cannot change the webhook', telegram.callsFor('setWebhook').length, before);
+            s.expectEq(
+                'visitors do not change the command menu',
+                telegram.callsFor('setMyCommands').length,
+                menusBefore,
+            );
             const ownerStart = () =>
                 botClient.sendUpdate(textMessage({ chatId: ADMIN_ID, userId: ADMIN_ID, text: '/start' }), SECRET_TOKEN);
             await ownerStart();
             const repaired = telegram.lastCall('setWebhook')?.body;
+            const menus = telegram
+                .callsFor('setMyCommands')
+                .slice(menusBefore)
+                .map(call => call.body);
+            const privateMenu = menus.find(menu => menu.scope.type === 'all_private_chats');
+            const ownerMenu = menus.find(menu => menu.scope.type === 'chat' && menu.scope.chat_id === ADMIN_ID);
+            s.expect(
+                'owner start republishes the Vietnamese slash menu',
+                privateMenu?.commands.some(
+                    (item: { command: string; description: string }) =>
+                        item.command === 'start' && item.description === 'Mở lời chào và các nút của bot',
+                ),
+            );
+            s.expect(
+                'the owner sees configuration commands in their private menu',
+                ownerMenu?.commands.some((item: { command: string }) => item.command === 'setenv'),
+            );
             s.expectEq('owner start restores button updates', repaired?.allowed_updates, ['message', 'callback_query']);
             s.expectEq('repair retains the registered URL', repaired?.url, webhook);
             s.expectEq('repair retains webhook authentication', repaired?.secret_token, SECRET_TOKEN);

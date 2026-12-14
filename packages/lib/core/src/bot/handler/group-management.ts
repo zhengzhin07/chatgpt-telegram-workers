@@ -6,19 +6,19 @@ import { isGroupChat } from '../auth';
 
 type BotAPI = ReturnType<typeof createTelegramBotAPI>;
 
-const commands = new Set([
-    'quanlynhom',
-    'noiquy',
-    'datnoiquy',
-    'datchao',
-    'tukhoa',
-    'xoatukhoa',
-    'canhcao',
-    'mute',
-    'unmute',
-    'ban',
-    'unban',
-]);
+export const GROUP_COMMAND_DESCRIPTIONS = {
+    noiquy: 'Xem nội quy nhóm',
+    quanlynhom: 'Bật hoặc tắt quản lý nhóm',
+    datnoiquy: 'Đặt nội quy nhóm',
+    datchao: 'Đặt lời chào thành viên mới',
+    tukhoa: 'Thêm câu trả lời theo từ khóa',
+    xoatukhoa: 'Xóa câu trả lời theo từ khóa',
+    canhcao: 'Cảnh cáo thành viên qua tin nhắn trả lời',
+    mute: 'Hạn chế quyền nhắn của thành viên',
+    unmute: 'Mở lại quyền nhắn của thành viên',
+    ban: 'Cấm thành viên khỏi nhóm',
+    unban: 'Gỡ cấm theo ID thành viên',
+};
 const restrictionCommands = new Set(['ban', 'unban', 'mute', 'unmute']);
 const keywordCache = new Map<string, { expiresAt: number; keys: string[] }>();
 
@@ -196,7 +196,7 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
     const match = /^\/([a-z]+)(?:@([a-z0-9_]+))?(?:\s+([\s\S]+))?$/i.exec(text);
     const command = match?.[1]?.toLowerCase() || '';
     const args = match?.[3]?.trim() || '';
-    if (text.startsWith('/') && !commands.has(command)) {
+    if (text.startsWith('/') && !Object.hasOwn(GROUP_COMMAND_DESCRIPTIONS, command)) {
         return null;
     }
     if (!message.new_chat_members?.length && !text && !message.photo && !message.caption) {

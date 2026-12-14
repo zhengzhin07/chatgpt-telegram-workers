@@ -124,5 +124,14 @@ export async function handleIpaLibrary(update: Telegram.Update, context: WorkerC
     if (update.callback_query?.data?.startsWith('ipa:')) {
         return handleLibraryButton(update.callback_query, context);
     }
-    return update.message?.document ? saveFile(update.message, context) : null;
+    const message = update.message;
+    if (message?.chat.type === 'private' && message.text?.trim() === '/ipa') {
+        const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
+        try {
+            return await sender.sendRawMessage({ chat_id: message.chat.id, ...(await libraryPage(0)) });
+        } catch {
+            return sender.sendPlainText('Bot chưa mở được danh sách IPA. Bạn thử lại nhé.');
+        }
+    }
+    return message?.document ? saveFile(message, context) : null;
 }

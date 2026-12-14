@@ -2,6 +2,7 @@ import type { KVNamespaceBinding } from '@chatgpt-telegram-workers/config';
 import type * as Telegram from 'telegram-bot-api-types';
 import { ENV } from '@chatgpt-telegram-workers/config';
 import { afterEach, expect, it, vi } from 'vitest';
+import { commandsBindScope } from '../command';
 import { handleUpdate } from './index';
 
 const TOKEN = '123:TEST';
@@ -97,9 +98,44 @@ it('shows the Start button publicly and lists and sends IPA files uploaded by th
     await bot.tap('ipa:open');
     const markup = bot.last()?.params.reply_markup as Telegram.InlineKeyboardMarkup;
     expect(markup.inline_keyboard.flat().map(button => button.text)).toEqual(['App 1.ipa']);
+    await bot.send(VISITOR, { text: '/ipa' });
+    expect(bot.last()?.params.reply_markup).toEqual(markup);
     const button = markup.inline_keyboard[0][0];
     await bot.tap('callback_data' in button ? button.callback_data || '' : '');
     expect(bot.last()).toMatchObject({ method: 'sendDocument', params: { chat_id: VISITOR, document: 'file-1' } });
+});
+
+it('publishes IPA and moderation commands in the Telegram menus where they can be used', async () => {
+    const bot = setup();
+    await bot.send(ADMIN, { text: '/start' });
+    const menus = commandsBindScope();
+    expect(menus.all_private_chats.commands).toContainEqual({ command: 'ipa', description: 'Mở danh sách file IPA' });
+    expect(menus.all_private_chats.commands.map(item => item.command)).not.toContain('setenv');
+    expect(menus.owner).toMatchObject({
+        scope: { type: 'chat', chat_id: ADMIN },
+        commands: expect.arrayContaining([
+            expect.objectContaining({ command: 'ipa' }),
+            expect.objectContaining({ command: 'setenv' }),
+        ]),
+    });
+    expect(menus.all_group_chats.commands).toContainEqual({ command: 'noiquy', description: 'Xem nội quy nhóm' });
+    expect(menus.all_group_chats.commands.map(item => item.command)).not.toContain('ban');
+    const moderatorCommands = menus.all_chat_administrators.commands.map(item => item.command);
+    expect(moderatorCommands).toEqual(
+        expect.arrayContaining([
+            'noiquy',
+            'quanlynhom',
+            'datnoiquy',
+            'datchao',
+            'tukhoa',
+            'xoatukhoa',
+            'canhcao',
+            'mute',
+            'unmute',
+            'ban',
+            'unban',
+        ]),
+    );
 });
 
 it('lists the current IPA, welcome and group features in the owner help without sales commands', async () => {

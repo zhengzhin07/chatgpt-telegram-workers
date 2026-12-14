@@ -91,7 +91,7 @@ export class HelpCommandHandler implements CommandHandler {
             }
         }
         if (isPrivate && ENV.DATABASE.list) {
-            helpMsg += '\nKho IPA\nBấm Lấy File IPA dưới lời chào /start, rồi chạm vào tên file.';
+            helpMsg += '\nKho IPA\nGõ /ipa hoặc bấm Lấy File IPA dưới lời chào /start, rồi chạm vào tên file.';
             if (isOwner) {
                 helpMsg += '\nĐể thêm file, gửi hoặc chuyển tiếp tệp .ipa vào chat riêng này.';
             }
@@ -159,6 +159,7 @@ export class NewCommandHandler extends BaseNewCommandHandler implements CommandH
 
 export class StartCommandHandler extends BaseNewCommandHandler implements CommandHandler {
     command = '/start';
+    scopes = ['all_private_chats'];
     handle = async (message: Telegram.Message, subcommand: string, context: WorkerContext): Promise<Response> => {
         return BaseNewCommandHandler.handle(true, message, subcommand, context);
     };
