@@ -29,7 +29,7 @@ async function syncMenuOnStatusPage(env: unknown): Promise<void> {
 
 export default {
     async fetch(request: Request, env: unknown, ctx: { waitUntil(promise: Promise<unknown>): void }) {
-        const response = await app.fetch(request, env);
+        const response = await app.fetch(request, env, task => ctx.waitUntil(task));
         // Reconcile the configured bot's menu on the status page after a release.
         // The request cannot supply any registration settings.
         if (

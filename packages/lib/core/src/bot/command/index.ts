@@ -5,7 +5,6 @@ import type { CommandHandler } from './types';
 import { ENV, type ConfigPatchRole, assertPatchAllowedFor } from '@chatgpt-telegram-workers/config';
 import { loadI18n } from '@chatgpt-telegram-workers/i18n';
 import { executeRequest, formatInput } from '@chatgpt-telegram-workers/plugins';
-import { MessageSender } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat } from '../auth';
 import { GROUP_COMMAND_DESCRIPTIONS } from '../handler/group-management';
 import { TOOLKIT_COMMANDS } from '../toolkit/menu';
@@ -81,7 +80,7 @@ async function handleSystemCommand(
     command: CommandHandler,
     context: WorkerContext,
 ): Promise<Response> {
-    const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
+    const sender = context.senderForMessage(message);
     try {
         const chatId = message.chat.id;
         const speakerId = message.from?.id || chatId;
@@ -124,7 +123,7 @@ async function handlePluginCommand(
     env: Record<string, string>,
     context: WorkerContext,
 ): Promise<Response> {
-    const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
+    const sender = context.senderForMessage(message);
     try {
         const subcommand = raw.substring(command.length).trim();
         if (template.input?.required && !subcommand) {
@@ -180,7 +179,7 @@ async function handleConfigShortcut(
     value: string,
     context: WorkerContext,
 ): Promise<Response> {
-    const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
+    const sender = context.senderForMessage(message);
     const speakerId = message.from?.id || message.chat.id;
     let shortcut;
     try {
@@ -261,9 +260,9 @@ export async function handleCommandMessage(
                     context,
                 );
             } catch (e) {
-                return MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message).sendPlainText(
-                    `ERROR: invalid plugin template: ${(e as Error).message}`,
-                );
+                return context
+                    .senderForMessage(message)
+                    .sendPlainText(`ERROR: invalid plugin template: ${(e as Error).message}`);
             }
         }
     }

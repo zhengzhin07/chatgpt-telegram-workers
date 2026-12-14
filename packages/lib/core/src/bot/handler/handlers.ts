@@ -5,7 +5,7 @@ import type { WorkerContext } from '../context';
 import type { MessageHandler, UpdateHandler } from './types';
 import { loadChatLLM, loadImageGen } from '@chatgpt-telegram-workers/agent';
 import { ENV } from '@chatgpt-telegram-workers/config';
-import { createTelegramBotAPI, MessageSender } from '@chatgpt-telegram-workers/telegram';
+import { createTelegramBotAPI } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat } from '../auth';
 import { loadChatRoleWithContext } from '../command/auth';
 import { privateStartMessage } from '../command/start-message';
@@ -78,7 +78,7 @@ export class ServiceMessageFilter implements UpdateHandler {
 export class EnvChecker implements UpdateHandler {
     handle = async (update: Telegram.Update, context: WorkerContext): Promise<Response | null> => {
         if (!ENV.DATABASE) {
-            return MessageSender.fromUpdate(context.SHARE_CONTEXT.botToken, update).sendPlainText('DATABASE Not Set');
+            return context.senderForUpdate(update).sendPlainText('DATABASE Not Set');
         }
         return null;
     };
@@ -90,7 +90,7 @@ export class AccessFilter implements UpdateHandler {
         if (settings.allowAllUsers) {
             return null;
         }
-        const sender = MessageSender.fromUpdate(context.SHARE_CONTEXT.botToken, update);
+        const sender = context.senderForUpdate(update);
 
         let chatType = '';
         let chatID = 0;
@@ -455,9 +455,7 @@ export class ChatHandler implements MessageHandler {
             return null;
         }
         if ((message.text ?? message.caption ?? '').trimStart().startsWith('/')) {
-            return MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message).sendPlainText(
-                'Gõ /help để xem các lệnh hiện có của bot.',
-            );
+            return context.senderForMessage(message).sendPlainText('Gõ /help để xem các lệnh hiện có của bot.');
         }
         const params = await extractUserMessageItem(message, context);
         return chatWithMessage(message, params, context, null);

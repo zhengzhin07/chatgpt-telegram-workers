@@ -3,7 +3,7 @@ import type * as Telegram from 'telegram-bot-api-types';
 import type { WorkerContext } from '../context';
 import { loadChatLLM, requestCompletionsFromLLM } from '@chatgpt-telegram-workers/agent';
 import { ENV } from '@chatgpt-telegram-workers/config';
-import { createTelegramBotAPI, MessageSender } from '@chatgpt-telegram-workers/telegram';
+import { createTelegramBotAPI } from '@chatgpt-telegram-workers/telegram';
 
 const MIN_PREVIEW_INTERVAL_MS = 1250;
 const TELEGRAM_TEXT_LIMIT = 4096;
@@ -23,7 +23,7 @@ export async function chatWithMessage(
     context: WorkerContext,
     modifier: HistoryModifier | null,
 ): Promise<Response> {
-    const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
+    const sender = context.senderForMessage(message);
     try {
         const config = ENV.CONFIG;
         const agent = loadChatLLM(config);

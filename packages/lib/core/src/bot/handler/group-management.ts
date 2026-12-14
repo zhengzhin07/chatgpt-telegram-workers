@@ -1,10 +1,8 @@
 import type * as Telegram from 'telegram-bot-api-types';
 import type { WorkerContext } from '../context';
 import { ENV } from '@chatgpt-telegram-workers/config';
-import { createTelegramBotAPI, MessageSender } from '@chatgpt-telegram-workers/telegram';
+import type { MessageSender, TelegramBotAPI } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat } from '../auth';
-
-type BotAPI = ReturnType<typeof createTelegramBotAPI>;
 
 export const GROUP_COMMAND_DESCRIPTIONS = {
     xoa: 'Xóa tin nhắn được trả lời',
@@ -131,7 +129,7 @@ interface GroupMember {
     can_manage_tags?: boolean;
 }
 
-async function chatMember(api: BotAPI, chatId: number, userId: number): Promise<GroupMember | undefined> {
+async function chatMember(api: TelegramBotAPI, chatId: number, userId: number): Promise<GroupMember | undefined> {
     const response = await api.getChatMember({ chat_id: chatId, user_id: userId });
     if (!response.ok) {
         return undefined;
@@ -225,7 +223,7 @@ async function moderate(
     action: string,
     args: string,
     message: Telegram.Message,
-    api: BotAPI,
+    api: TelegramBotAPI,
     sender: MessageSender,
     prefix: string,
     botId: number,
@@ -362,8 +360,8 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
         return null;
     }
     const prefix = `group:management:${message.chat.id}:`;
-    const api = createTelegramBotAPI(context.SHARE_CONTEXT.botToken);
-    const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
+    const sender = context.senderForMessage(message);
+    const api = sender.api;
     try {
         if (match?.[2]) {
             const bot = await api.getMeWithReturns();

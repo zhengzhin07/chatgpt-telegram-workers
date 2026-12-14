@@ -4,7 +4,7 @@ import type { WorkerContext } from '../context';
 import type { CommandHandler } from './types';
 import { loadChatLLM, loadImageGen } from '@chatgpt-telegram-workers/agent';
 import { ENV } from '@chatgpt-telegram-workers/config';
-import { createTelegramBotAPI, MessageSender } from '@chatgpt-telegram-workers/telegram';
+import { createTelegramBotAPI } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat, TELEGRAM_AUTH_CHECKER } from '../auth';
 import { chatWithMessage } from '../chat';
 import { agentSummary, currentProvider, providerKeyboard, providerPage } from '../handler/handlers';
@@ -20,7 +20,7 @@ export class ImgCommandHandler implements CommandHandler {
     command = '/img';
     scopes = ['all_private_chats', 'all_chat_administrators'];
     handle = async (message: Telegram.Message, subcommand: string, context: WorkerContext): Promise<Response> => {
-        const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
+        const sender = context.senderForMessage(message);
         const agent = loadImageGen(ENV.CONFIG);
         if (subcommand === '') {
             // 无参数时:先列出 provider,选中后再展示其模型列表
@@ -66,7 +66,7 @@ export class HelpCommandHandler implements CommandHandler {
     command = '/help';
     scopes = ['all_private_chats', 'all_chat_administrators'];
     handle = async (message: Telegram.Message, subcommand: string, context: WorkerContext): Promise<Response> => {
-        const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
+        const sender = context.senderForMessage(message);
         const isPrivate = message.chat.type === 'private';
         const isOwner = isPrivate && String(message.from?.id) === ENV.ADMIN_ID;
         const page = toolkitPage(!isPrivate);
@@ -120,7 +120,7 @@ class BaseNewCommandHandler {
             Object.assign(params, privateStartMessage(text));
         }
         if (params.reply_markup) {
-            return createTelegramBotAPI(context.SHARE_CONTEXT.botToken).sendMessage(params);
+            return context.api.sendMessage(params);
         }
         if (ENV.CONFIG.settings.showReplyButton && !isGroupChat(message.chat.type)) {
             params.reply_markup = {
@@ -135,7 +135,7 @@ class BaseNewCommandHandler {
                 selective: true,
             };
         }
-        return createTelegramBotAPI(context.SHARE_CONTEXT.botToken).sendMessage(params);
+        return context.api.sendMessage(params);
     }
 }
 
@@ -178,7 +178,7 @@ async function adminPanelUrl(context: WorkerContext): Promise<string | null> {
 }
 
 async function sendAdminPanel(command: string, message: Telegram.Message, context: WorkerContext): Promise<Response> {
-    const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
+    const sender = context.senderForMessage(message);
     const url = await adminPanelUrl(context);
     if (!url) {
         return sender.sendPlainText('ERROR: admin panel url not found, bind the webhook with /init first');
@@ -208,7 +208,7 @@ export class VersionCommandHandler implements CommandHandler {
     command = '/version';
     scopes = ['all_private_chats', 'all_chat_administrators'];
     handle = async (message: Telegram.Message, subcommand: string, context: WorkerContext): Promise<Response> => {
-        const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
+        const sender = context.senderForMessage(message);
         const current = {
             ts: ENV.BUILD_TIMESTAMP,
             sha: ENV.BUILD_VERSION,
@@ -237,7 +237,7 @@ export class SystemCommandHandler implements CommandHandler {
     needAuth = TELEGRAM_AUTH_CHECKER.default;
     privileged = true;
     handle = async (message: Telegram.Message, subcommand: string, context: WorkerContext): Promise<Response> => {
-        const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
+        const sender = context.senderForMessage(message);
         const config = ENV.CONFIG;
         const chatAgent = loadChatLLM(config);
         const imageAgent = loadImageGen(config);
@@ -298,7 +298,7 @@ export class ModelsCommandHandler implements CommandHandler {
     command = '/models';
     scopes = ['all_private_chats', 'all_group_chats', 'all_chat_administrators'];
     handle = async (message: Telegram.Message, subcommand: string, context: WorkerContext): Promise<Response> => {
-        const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
+        const sender = context.senderForMessage(message);
         const current = currentProvider('chat');
         if (!current) {
             return sender.sendPlainText('ERROR: No models. Add a provider in the admin panel first.');
@@ -317,6 +317,6 @@ export class EchoCommandHandler implements CommandHandler {
         let msg = '<pre>';
         msg += escapeHtml(JSON.stringify({ message }, null, 2));
         msg += '</pre>';
-        return MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message).sendRichText(msg, 'HTML');
+        return context.senderForMessage(message).sendRichText(msg, 'HTML');
     };
 }

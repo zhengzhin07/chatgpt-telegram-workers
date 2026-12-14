@@ -1,7 +1,7 @@
 import type * as Telegram from 'telegram-bot-api-types';
 import type { WorkerContext } from './context';
 import { ENV } from '@chatgpt-telegram-workers/config';
-import { MessageSender } from '@chatgpt-telegram-workers/telegram';
+import type { MessageSender } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat } from './auth';
 
 const FILE_PREFIX = 'ipa:library:';
@@ -41,7 +41,7 @@ async function saveFile(message: Telegram.Message, context: WorkerContext): Prom
     if (message.chat.type !== 'private' || !document?.file_name?.toLowerCase().endsWith('.ipa')) {
         return null;
     }
-    const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
+    const sender = context.senderForMessage(message);
     if (!message.from || message.from.is_bot || String(message.from.id) !== ENV.ADMIN_ID) {
         return sender.sendPlainText('Tài khoản quản trị mới có thể thêm file vào danh sách IPA.');
     }
@@ -160,7 +160,7 @@ async function handleLibraryButton(query: Telegram.CallbackQuery, context: Worke
     ) {
         return null;
     }
-    const sender = MessageSender.fromCallbackQuery(context.SHARE_CONTEXT.botToken, query);
+    const sender = context.senderForCallback(query);
     const api = sender.api;
     const thread = 'message_thread_id' in message ? message.message_thread_id : undefined;
     await api.answerCallbackQuery({ callback_query_id: query.id }).catch(() => undefined);
@@ -195,7 +195,7 @@ export async function handleIpaLibrary(update: Telegram.Update, context: WorkerC
     const available = libraryAvailable(message.chat);
     const search = SEARCH.exec(text);
     if (search && available) {
-        const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
+        const sender = context.senderForMessage(message);
         try {
             if (search[1]) {
                 const bot = await sender.api.getMeWithReturns();
@@ -209,7 +209,7 @@ export async function handleIpaLibrary(update: Telegram.Update, context: WorkerC
         }
     }
     if (groupCommand && !privateChat && available) {
-        const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
+        const sender = context.senderForMessage(message);
         try {
             if (
                 groupCommand[2] &&
@@ -235,7 +235,7 @@ export async function handleIpaLibrary(update: Telegram.Update, context: WorkerC
     }
     const fileLink = privateChat ? FILE_LINK.exec(text) : null;
     if (privateChat && (fileLink || text === '/ipa' || /^\/start\s+ipa$/i.test(text))) {
-        const sender = MessageSender.fromMessage(context.SHARE_CONTEXT.botToken, message);
+        const sender = context.senderForMessage(message);
         try {
             if (fileLink) {
                 return await sendLibraryFile(sender, fileLink[1]);

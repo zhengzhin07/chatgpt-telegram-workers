@@ -1,6 +1,6 @@
 import type * as Telegram from 'telegram-bot-api-types';
 import type { WorkerContext } from '../context';
-import { MessageSender } from '@chatgpt-telegram-workers/telegram';
+import type { MessageSender } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat } from '../auth';
 import { toolkitPage } from '../toolkit/menu';
 
@@ -29,10 +29,9 @@ function sendId(sender: MessageSender, message: Telegram.Message) {
 }
 
 export async function handleToolkit(update: Telegram.Update, context: WorkerContext): Promise<Response | null> {
-    const token = context.SHARE_CONTEXT.botToken;
     const query = update.callback_query;
     if (query?.data?.startsWith('toolkit:') && query.message) {
-        const sender = MessageSender.fromCallbackQuery(token, query);
+        const sender = context.senderForCallback(query);
         await sender.api.answerCallbackQuery({ callback_query_id: query.id }).catch(() => undefined);
         if (query.data === 'toolkit:privacy') {
             return sender.sendPlainText(privacy);
@@ -56,7 +55,7 @@ export async function handleToolkit(update: Telegram.Update, context: WorkerCont
     if ((command === 'help' && !group) || (command === 'start' && (group || !match[3]))) {
         return null;
     }
-    const sender = MessageSender.fromMessage(token, message);
+    const sender = context.senderForMessage(message);
     if (match[2] && (await sender.api.getMeWithReturns()).result?.username?.toLowerCase() !== match[2].toLowerCase()) {
         return new Response(null);
     }

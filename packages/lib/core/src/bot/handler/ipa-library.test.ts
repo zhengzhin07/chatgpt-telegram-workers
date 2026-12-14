@@ -3,6 +3,7 @@ import type * as Telegram from 'telegram-bot-api-types';
 import { ENV, GLOBAL_CONFIG_KEY } from '@chatgpt-telegram-workers/config';
 import { afterEach, expect, it, vi } from 'vitest';
 import { commandsBindScope } from '../command';
+import type { WaitUntil } from '../context';
 import { handleUpdate } from './index';
 
 const TOKEN = '123:TEST';
@@ -33,7 +34,8 @@ function setup(allowAllUsers = false) {
         },
     };
     ENV.merge({ TELEGRAM_TOKEN: TOKEN, ADMIN_ID: ADMIN, DATABASE: database });
-    const calls: { method: string; params: Telegram.SendMessageParams & { document?: string } }[] = [];
+    const calls: { method: string; params: Telegram.SendMessageParams & { document?: string; message_id?: number } }[] =
+        [];
     vi.stubGlobal(
         'fetch',
         vi.fn(async (url: string, request: RequestInit) => {
@@ -42,7 +44,7 @@ function setup(allowAllUsers = false) {
             if (method === 'getMe') {
                 return Response.json({ ok: true, result: { username: 'ipa_test_bot' } });
             }
-            return Response.json({ ok: true, result: { message_id: 1 } });
+            return Response.json({ ok: true, result: { message_id: 1000 + calls.length } });
         }),
     );
     let nextId = 1;
@@ -50,27 +52,36 @@ function setup(allowAllUsers = false) {
     const user = (id: number): Telegram.User => ({ id, is_bot: false, first_name: 'Người dùng' });
     return {
         entries,
+        calls,
         last: () => calls.at(-1),
-        async send(from: number, payload: Partial<Telegram.Message>) {
+        async send(from: number, payload: Partial<Telegram.Message>, waitUntil?: WaitUntil) {
             const message_id = nextId++;
             await ENV.loadConfig(true);
-            return handleUpdate(TOKEN, {
-                update_id: message_id,
-                message: { message_id, date: 1700000000, chat: chat(from), from: user(from), ...payload },
-            });
-        },
-        async tap(data: string, from = VISITOR, destination = chat(from), thread?: number) {
-            const update_id = nextId++;
-            return handleUpdate(TOKEN, {
-                update_id,
-                callback_query: {
-                    id: String(update_id),
-                    from: user(from),
-                    chat_instance: 'private-test',
-                    data,
-                    message: { message_id: 5, date: 1700000000, chat: destination, message_thread_id: thread },
+            return handleUpdate(
+                TOKEN,
+                {
+                    update_id: message_id,
+                    message: { message_id, date: 1700000000, chat: chat(from), from: user(from), ...payload },
                 },
-            });
+                waitUntil,
+            );
+        },
+        async tap(data: string, from = VISITOR, destination = chat(from), thread?: number, waitUntil?: WaitUntil) {
+            const update_id = nextId++;
+            return handleUpdate(
+                TOKEN,
+                {
+                    update_id,
+                    callback_query: {
+                        id: String(update_id),
+                        from: user(from),
+                        chat_instance: 'private-test',
+                        data,
+                        message: { message_id: 5, date: 1700000000, chat: destination, message_thread_id: thread },
+                    },
+                },
+                waitUntil,
+            );
         },
     };
 }
@@ -79,7 +90,38 @@ function file(index: number): Telegram.Document {
     return { file_id: `file-${index}`, file_unique_id: `unique-${index}`, file_name: `App ${index}.ipa` };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+});
+
+it('deletes sent group replies and IPA documents after fifteen seconds using their outbound message IDs', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const bot = setup(true);
+    const tasks: Promise<unknown>[] = [];
+    const waitUntil: WaitUntil = task => void tasks.push(task);
+    const group: Telegram.Chat = { id: -100441, type: 'supergroup', title: 'Nhóm dùng thử' };
+    await bot.send(ADMIN, { document: file(1) }, waitUntil);
+    expect(tasks).toHaveLength(0);
+    const listing = await bot.send(VISITOR, { chat: group, text: '/ipa' }, waitUntil);
+    const listId = ((await listing!.json()) as Telegram.ResponseWithMessage).result.message_id;
+    const button = (bot.last()!.params.reply_markup as Telegram.InlineKeyboardMarkup).inline_keyboard[0][0];
+    if (!('callback_data' in button) || !button.callback_data) {
+        throw new Error('Expected a file callback');
+    }
+    const receipt = await bot.tap(button.callback_data, VISITOR, group, 12, waitUntil);
+    const fileId = ((await receipt!.json()) as Telegram.ResponseWithMessage).result.message_id;
+    expect(tasks).toHaveLength(2);
+    const deletions = () => bot.calls.filter(call => call.method === 'deleteMessage').map(call => call.params);
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(deletions()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    await Promise.all(tasks);
+    expect(deletions()).toEqual([
+        { chat_id: group.id, message_id: listId },
+        { chat_id: group.id, message_id: fileId },
+    ]);
+});
 
 it('shows the Start button publicly and lists and sends IPA files uploaded by the administrator', async () => {
     const bot = setup();

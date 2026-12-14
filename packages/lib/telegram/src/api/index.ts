@@ -1,11 +1,17 @@
 import type * as Telegram from 'telegram-bot-api-types';
 import { DEFAULT_API_DOMAIN, getTelegramConfig } from '../transport';
 
+type MessageSent = (chatId: number, messageId: number) => void;
+
 class APIClientBase {
     readonly token: string;
     readonly baseURL: string;
 
-    constructor(token: string, baseURL?: string) {
+    constructor(
+        token: string,
+        baseURL?: string,
+        private readonly onMessageSent?: MessageSent,
+    ) {
         this.token = token;
         const domain = baseURL || getTelegramConfig().apiDomain || DEFAULT_API_DOMAIN;
         this.baseURL = domain.replace(/\/+$/, '');
@@ -47,13 +53,36 @@ class APIClientBase {
         });
     }
 
-    request<T>(method: Telegram.BotMethod, params: T): Promise<Response> {
-        for (const key in params) {
-            if (params[key] instanceof File || params[key] instanceof Blob) {
-                return this.formDataRequest(method, params);
+    async request<T>(method: Telegram.BotMethod, params: T): Promise<Response> {
+        const multipart = Object.values(params ?? {}).some(value => value instanceof Blob);
+        const response = await (multipart ? this.formDataRequest(method, params) : this.jsonRequest(method, params));
+        const chatId = (params as { chat_id?: number } | undefined)?.chat_id;
+        if (
+            this.onMessageSent &&
+            response.ok &&
+            typeof chatId === 'number' &&
+            ((method.startsWith('send') && method !== 'sendChatAction') ||
+                method.startsWith('copyMessage') ||
+                method.startsWith('forwardMessage'))
+        ) {
+            const receipt = (await response
+                .clone()
+                .json()
+                .catch(() => null)) as {
+                ok?: boolean;
+                result?: { message_id?: number } | { message_id?: number }[];
+            } | null;
+            if (receipt?.ok) {
+                const messages = Array.isArray(receipt.result) ? receipt.result : [receipt.result];
+                for (const message of messages) {
+                    const id = message?.message_id;
+                    if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) {
+                        this.onMessageSent(chatId, id);
+                    }
+                }
             }
         }
-        return this.jsonRequest(method, params);
+        return response;
     }
 
     async requestJSON<T, R>(method: Telegram.BotMethod, params: T): Promise<R> {
@@ -63,8 +92,8 @@ class APIClientBase {
 
 export type TelegramBotAPI = APIClientBase & Telegram.AllBotMethods;
 
-export function createTelegramBotAPI(token: string, baseURL?: string): TelegramBotAPI {
-    const client = new APIClientBase(token, baseURL);
+export function createTelegramBotAPI(token: string, baseURL?: string, onMessageSent?: MessageSent): TelegramBotAPI {
+    const client = new APIClientBase(token, baseURL, onMessageSent);
     return new Proxy(client, {
         get(target, prop, receiver) {
             if (prop in target) {

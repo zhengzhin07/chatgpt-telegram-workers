@@ -1,5 +1,24 @@
 import type * as Telegram from 'telegram-bot-api-types';
 import { ENV } from '@chatgpt-telegram-workers/config';
+import { createTelegramBotAPI, MessageSender, type TelegramBotAPI } from '@chatgpt-telegram-workers/telegram';
+
+export type WaitUntil = (task: Promise<unknown>) => void;
+const GROUP_MESSAGE_LIFETIME_MS = 15_000;
+
+async function deleteGroupReply(api: TelegramBotAPI, chatId: number, messageId: number): Promise<void> {
+    await new Promise(resolve => setTimeout(resolve, GROUP_MESSAGE_LIFETIME_MS));
+    try {
+        const response = await api.deleteMessage({ chat_id: chatId, message_id: messageId });
+        if (!response.ok) {
+            const error = (await response.json().catch(() => null)) as { description?: string } | null;
+            if (error?.description !== 'Bad Request: message to delete not found') {
+                console.warn('Telegram could not delete a temporary bot message', response.status);
+            }
+        }
+    } catch {
+        console.warn('Telegram could not delete a temporary bot message');
+    }
+}
 
 /**
  * 每个 Telegram update 的会话上下文。只承载 KV key 与 bot 标识,
@@ -58,15 +77,37 @@ export class ShareContext {
 
 export class WorkerContext {
     SHARE_CONTEXT: ShareContext;
+    readonly api: TelegramBotAPI;
 
-    constructor(SHARE_CONTEXT: ShareContext) {
+    constructor(SHARE_CONTEXT: ShareContext, api = createTelegramBotAPI(SHARE_CONTEXT.botToken)) {
         this.SHARE_CONTEXT = SHARE_CONTEXT;
+        this.api = api;
     }
 
-    static from(token: string, update: Telegram.Update): WorkerContext {
+    static from(token: string, update: Telegram.Update, waitUntil?: WaitUntil): WorkerContext {
         const context = new UpdateContext(update);
         const SHARE_CONTEXT = new ShareContext(token, context);
-        return new WorkerContext(SHARE_CONTEXT);
+        if (!waitUntil || (context.chatType !== 'group' && context.chatType !== 'supergroup')) {
+            return new WorkerContext(SHARE_CONTEXT);
+        }
+        const api = createTelegramBotAPI(token, undefined, (chatId, messageId) => {
+            if (chatId === context.chatID) {
+                waitUntil(deleteGroupReply(api, chatId, messageId));
+            }
+        });
+        return new WorkerContext(SHARE_CONTEXT, api);
+    }
+
+    senderForMessage(message: Telegram.Message): MessageSender {
+        return MessageSender.fromMessage(this.SHARE_CONTEXT.botToken, message, this.api);
+    }
+
+    senderForCallback(query: Telegram.CallbackQuery): MessageSender {
+        return MessageSender.fromCallbackQuery(this.SHARE_CONTEXT.botToken, query, this.api);
+    }
+
+    senderForUpdate(update: Telegram.Update): MessageSender {
+        return MessageSender.fromUpdate(this.SHARE_CONTEXT.botToken, update, this.api);
     }
 }
 

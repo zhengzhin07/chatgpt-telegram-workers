@@ -48,28 +48,32 @@ export class MessageSender {
     api: TelegramBotAPI;
     context: MessageContext;
 
-    constructor(token: string, context: MessageContext) {
-        this.api = createTelegramBotAPI(token);
+    constructor(token: string, context: MessageContext, api?: TelegramBotAPI) {
+        this.api = api ?? createTelegramBotAPI(token);
         this.context = context;
         this.sendRichText = this.sendRichText.bind(this);
         this.sendPlainText = this.sendPlainText.bind(this);
         this.sendPhoto = this.sendPhoto.bind(this);
     }
 
-    static fromMessage(token: string, message: Telegram.Message): MessageSender {
-        return new MessageSender(token, MessageContext.fromMessage(message));
+    static fromMessage(token: string, message: Telegram.Message, api?: TelegramBotAPI): MessageSender {
+        return new MessageSender(token, MessageContext.fromMessage(message), api);
     }
 
-    static fromCallbackQuery(token: string, callbackQuery: Telegram.CallbackQuery): MessageSender {
-        return new MessageSender(token, MessageContext.fromCallbackQuery(callbackQuery));
+    static fromCallbackQuery(
+        token: string,
+        callbackQuery: Telegram.CallbackQuery,
+        api?: TelegramBotAPI,
+    ): MessageSender {
+        return new MessageSender(token, MessageContext.fromCallbackQuery(callbackQuery), api);
     }
 
-    static fromUpdate(token: string, update: Telegram.Update): MessageSender {
+    static fromUpdate(token: string, update: Telegram.Update, api?: TelegramBotAPI): MessageSender {
         if (update.callback_query) {
-            return MessageSender.fromCallbackQuery(token, update.callback_query);
+            return MessageSender.fromCallbackQuery(token, update.callback_query, api);
         }
         if (update.message) {
-            return MessageSender.fromMessage(token, update.message);
+            return MessageSender.fromMessage(token, update.message, api);
         }
         throw new Error('Invalid update');
     }
