@@ -366,26 +366,6 @@ function findTikTokLink(text: string): URL | undefined {
         .find((url): url is URL => !!url);
 }
 
-export async function probeTikTokVideo(input: string) {
-    const entry = findTikTokLink(input);
-    if (!entry) return { size: 0 };
-    try {
-        const { response, url } = await resolveResponse(
-            entry,
-            videoPage,
-            { Accept: 'text/html' },
-            AbortSignal.timeout(8000),
-        );
-        const id = VIDEO_PATH.exec(url.pathname)?.[2];
-        const html = await new Blob(await readLimited(response, PAGE_LIMIT)).text();
-        const post = id && readPost(html, id);
-        const video = id && post && (await downloadPublicVideo(post, id, url, entry));
-        return { size: video ? video.size : 0, hasPost: !!post };
-    } catch {
-        return { size: 0 };
-    }
-}
-
 export async function handleTikTok({ message }: Telegram.Update, context: WorkerContext): Promise<Response | null> {
     if (
         !message?.from ||
@@ -398,7 +378,9 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
     }
     let video: string | File | undefined = message.has_protected_content ? undefined : message.video?.file_id;
     const attachedDocument =
-        !message.has_protected_content && message.document?.mime_type?.startsWith('video/')
+        !message.has_protected_content &&
+        message.document &&
+        (message.document.mime_type?.startsWith('video/') || /\.mp4$/i.test(message.document.file_name ?? ''))
             ? message.document.file_id
             : undefined;
     const attachedVideo = !!(video || attachedDocument);
