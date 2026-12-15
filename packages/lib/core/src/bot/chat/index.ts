@@ -90,7 +90,7 @@ export async function chatWithMessage(
         }
         return response;
     } catch (e) {
-        let errMsg = `Error: ${(e as Error).message}`;
+        let errMsg = `Ui, em chưa nhận được câu trả lời từ mô hình.\nChi tiết · ${(e as Error).message}`;
         if (errMsg.length > 2048) {
             // 裁剪错误信息 最长2048
             errMsg = errMsg.substring(0, 2048);

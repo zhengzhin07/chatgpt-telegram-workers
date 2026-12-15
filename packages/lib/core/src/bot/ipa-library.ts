@@ -8,6 +8,8 @@ const FILE_PREFIX = 'ipa:library:';
 const PAGE_SIZE = 10;
 const IPA_LIST_LIFETIME_MS = 30_000;
 const OPEN_LIBRARY = 'ipa:open';
+const SEARCH_LIBRARY = 'ipa:search';
+const SEARCH_PROMPT = '🔎 Anh gửi tên app hoặc phiên bản ngay dưới tin này, em lục kệ cho nha, ne~';
 const FILE_ACTION = /^ipa:file:([a-f0-9]{32})$/;
 const PAGE_ACTION = /^ipa:page:(\d{1,8})$/;
 const FILE_LINK = /^\/start\s+ipa_file_([a-f0-9]{32})$/;
@@ -21,6 +23,7 @@ interface IpaFile {
 export const IPA_LIBRARY_KEYBOARD: Telegram.InlineKeyboardMarkup = {
     inline_keyboard: [[{ text: 'Lấy File IPA', callback_data: OPEN_LIBRARY }]],
 };
+export const IPA_SEARCH_BUTTON = { text: '🔎 Tìm File IPA', callback_data: SEARCH_LIBRARY } as const;
 
 function libraryAvailable(chat: Telegram.Chat): boolean {
     const settings = ENV.CONFIG.settings;
@@ -44,13 +47,15 @@ async function saveFile(message: Telegram.Message, context: WorkerContext): Prom
     }
     const sender = context.senderForMessage(message);
     if (!message.from || message.from.is_bot || String(message.from.id) !== ENV.ADMIN_ID) {
-        return sender.sendPlainText('Tài khoản quản trị mới thêm file vào kho được. Muốn lấy file thì gõ /ipa, ne~ 🌸');
+        return sender.sendPlainText(
+            'Em để chủ bot cất file vào kho nha. Anh muốn lấy file thì chạm ô Lấy File IPA, ne~ 🌸',
+        );
     }
     const file: IpaFile = { name: Array.from(document.file_name).slice(0, 180).join(''), fileId: document.file_id };
     try {
         const key = `${FILE_PREFIX}${await fileKey(document.file_unique_id)}`;
         await ENV.DATABASE.put(key, JSON.stringify(file), { metadata: { name: file.name } });
-        return sender.sendPlainText(`📦 Đã thêm ${file.name} vào kho rồi. Có thêm một món trên kệ, yatta!`);
+        return sender.sendPlainText(`📦 Em cất ${file.name} lên kệ rồi. Thêm được một món nữa, yatta!`);
     } catch {
         return sender.sendPlainText('Ui, em chưa cất được file vào kho. Anh gửi lại giúp em nha.');
     }
@@ -170,7 +175,7 @@ async function handleLibraryButton(query: Telegram.CallbackQuery, context: Worke
         !message ||
         !libraryAvailable(message.chat) ||
         (message.chat.type === 'private' && message.chat.id !== query.from.id) ||
-        (!fileMatch && !pageMatch && data !== OPEN_LIBRARY)
+        (!fileMatch && !pageMatch && data !== OPEN_LIBRARY && data !== SEARCH_LIBRARY)
     ) {
         return null;
     }
@@ -179,6 +184,13 @@ async function handleLibraryButton(query: Telegram.CallbackQuery, context: Worke
     const thread = 'message_thread_id' in message ? message.message_thread_id : undefined;
     await api.answerCallbackQuery({ callback_query_id: query.id }).catch(() => undefined);
     try {
+        if (data === SEARCH_LIBRARY && message.chat.type === 'private') {
+            return api.sendMessage({
+                chat_id: message.chat.id,
+                text: SEARCH_PROMPT,
+                reply_markup: { force_reply: true, input_field_placeholder: 'Tên app hoặc phiên bản' },
+            });
+        }
         if (fileMatch) {
             return await sendLibraryFile(sender, fileMatch[1], thread);
         }
@@ -198,6 +210,17 @@ async function handleLibraryButton(query: Telegram.CallbackQuery, context: Worke
 export async function handleIpaLibrary(update: Telegram.Update, context: WorkerContext): Promise<Response | null> {
     if (!ENV.DATABASE?.list) {
         return null;
+    }
+    const input = update.message;
+    if (
+        input?.chat.type === 'private' &&
+        input.from?.id === input.chat.id &&
+        input.reply_to_message?.from?.id === context.SHARE_CONTEXT.botId &&
+        input.reply_to_message.text === SEARCH_PROMPT &&
+        input.text &&
+        !input.text.trimStart().startsWith('/')
+    ) {
+        return searchLibrary(context.senderForMessage(input), input.text);
     }
     if (update.callback_query?.data?.startsWith('ipa:')) {
         return handleLibraryButton(update.callback_query, context);

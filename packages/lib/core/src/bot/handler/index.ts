@@ -7,6 +7,7 @@ import { WorkerContext, type BotUpdateServices, type WaitUntil } from '../contex
 import { handleIpaLibrary } from '../ipa-library';
 import { GroupMention } from './group';
 import { handleGroupManagement } from './group-management';
+import { handleGroupPanel } from './group-panel';
 import { handleLinkReview } from './group-safety';
 import {
     AccessFilter,
@@ -24,6 +25,7 @@ import { handleTikTok } from './tiktok';
 
 // 消息处理中间件
 const SHARE_HANDLER: UpdateHandler[] = [
+    { handle: handleGroupPanel },
     // Group management handles opt-in welcome events and commands even when group AI is restricted.
     { handle: handleGroupManagement },
     { handle: handleLinkReview },

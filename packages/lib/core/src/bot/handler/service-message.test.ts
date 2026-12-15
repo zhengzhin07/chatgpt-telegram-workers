@@ -102,6 +102,6 @@ describe('handleUpdate: service messages are never answered', () => {
         expect(sent).toHaveLength(0);
         await handleUpdate(TOKEN, { update_id: 3, message: message({ text: '/getid' }) } as Telegram.Update);
         expect(sent.length).toBe(1);
-        expect(sent[0]).toContain('white list');
+        expect(sent[0]).toContain('chưa được cấp quyền');
     });
 });

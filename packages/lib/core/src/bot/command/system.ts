@@ -7,6 +7,7 @@ import { ENV } from '@chatgpt-telegram-workers/config';
 import { createTelegramBotAPI } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat, isOwnerPrivateChat, TELEGRAM_AUTH_CHECKER } from '../auth';
 import { chatWithMessage } from '../chat';
+import { GROUP_PANEL_BUTTON } from '../group-panel-button';
 import { agentSummary, currentProvider, providerKeyboard, providerPage } from '../handler/handlers';
 import { toolkitPage } from '../toolkit/menu';
 import { privateStartMessage } from './start-message';
@@ -37,7 +38,9 @@ export class ImgCommandHandler implements CommandHandler {
         }
         try {
             if (!agent) {
-                return sender.sendPlainText('ERROR: Image generator not found');
+                return sender.sendPlainText(
+                    'Em chưa có mô hình vẽ ảnh. Anh chọn một mô hình ảnh trong cài đặt giúp em nha.',
+                );
             }
             const api = createTelegramBotAPI(context.SHARE_CONTEXT.botToken);
             setTimeout(
@@ -53,11 +56,13 @@ export class ImgCommandHandler implements CommandHandler {
             const img = await agent.generate(subcommand);
             const resp = await sender.sendPhoto(img);
             if (!resp.ok) {
-                return sender.sendPlainText(`ERROR: ${resp.statusText} ${await resp.text()}`);
+                return sender.sendPlainText(
+                    `Ui, em vẽ xong mà chưa gửi qua Telegram được.\nChi tiết · ${resp.statusText}`,
+                );
             }
             return resp;
         } catch (e) {
-            return sender.sendPlainText(`ERROR: ${(e as Error).message}`);
+            return sender.sendPlainText(`Ui, em chưa làm xong được.\nChi tiết · ${(e as Error).message}`);
         }
     };
 }
@@ -84,7 +89,7 @@ export class HelpCommandHandler implements CommandHandler {
         if (isOwner && ENV.DATABASE?.list) {
             helpMsg += [
                 '',
-                'Quản trị nhóm từ chat riêng',
+                '🛡 Anh chạm ô Quản trị nhóm ở dưới là em mở bảng cho anh, ne~',
                 '/ketnoinhom — Xem nhóm đang kết nối hoặc đổi nhóm',
                 '/quanlynhom — Xem các lệnh quản trị',
                 '/tukhoa <từ khóa> | <câu trả lời> — Thêm câu trả lời tự động',
@@ -108,7 +113,10 @@ export class HelpCommandHandler implements CommandHandler {
             chat_id: message.chat.id,
             message_thread_id: message.message_thread_id,
             text: helpMsg,
-            reply_markup: page.reply_markup,
+            reply_markup:
+                isOwner && ENV.DATABASE?.list
+                    ? { inline_keyboard: [[GROUP_PANEL_BUTTON], ...page.reply_markup.inline_keyboard] }
+                    : page.reply_markup,
         });
     };
 }
@@ -127,7 +135,7 @@ class BaseNewCommandHandler {
             text,
         };
         if (showID && message.chat.type === 'private') {
-            Object.assign(params, privateStartMessage(text));
+            Object.assign(params, privateStartMessage(text, message));
         }
         if (params.reply_markup) {
             return context.api.sendMessage(params);
@@ -187,17 +195,19 @@ async function adminPanelUrl(context: WorkerContext): Promise<string | null> {
     return null;
 }
 
-async function sendAdminPanel(command: string, message: Telegram.Message, context: WorkerContext): Promise<Response> {
+async function sendAdminPanel(message: Telegram.Message, context: WorkerContext): Promise<Response> {
     const sender = context.senderForMessage(message);
     const url = await adminPanelUrl(context);
     if (!url) {
-        return sender.sendPlainText('ERROR: admin panel url not found, bind the webhook with /init first');
+        return sender.sendPlainText(
+            'Em chưa tìm được địa chỉ bảng cài đặt. Anh liên kết webhook trên trang /init trước nha.',
+        );
     }
     const params: Telegram.SendMessageParams = {
         chat_id: message.chat.id,
-        text: `Open admin panel (${command})`,
+        text: '⚙️ Anh chạm ô dưới để em mở bảng cài đặt nha, ne~',
         reply_markup: {
-            inline_keyboard: [[{ text: '⚙️ Settings', web_app: { url } }]],
+            inline_keyboard: [[{ text: '⚙️ Mở cài đặt', web_app: { url } }]],
         },
     };
     return sender.sendRawMessage(params);
@@ -210,7 +220,7 @@ export class AdminCommandHandler implements CommandHandler {
     needAuth = TELEGRAM_AUTH_CHECKER.default;
     privileged = true;
     handle = (message: Telegram.Message, subcommand: string, context: WorkerContext): Promise<Response> => {
-        return sendAdminPanel(this.command, message, context);
+        return sendAdminPanel(message, context);
     };
 }
 
@@ -227,15 +237,17 @@ export class VersionCommandHandler implements CommandHandler {
             const info = `https://raw.githubusercontent.com/TBXark/ChatGPT-Telegram-Workers/${ENV.CONFIG.settings.updateBranch}/dist/buildinfo.json`;
             const online = (await fetch(info).then(r => r.json())) as { ts: number; sha: string };
             const timeFormat = (ts: number): string => {
-                return new Date(ts * 1000).toLocaleString('en-US', {});
+                return new Date(ts * 1000).toLocaleString('vi-VN', {});
             };
             if (current.ts < online.ts) {
-                const text = `New version detected: ${online.sha}(${timeFormat(online.ts)})\nCurrent version: ${current.sha}(${timeFormat(current.ts)})`;
+                const text = `Em thấy có bản mới rồi, yo~\nBản mới · ${online.sha} (${timeFormat(online.ts)})\nBản đang dùng · ${current.sha} (${timeFormat(current.ts)})`;
                 return sender.sendPlainText(text);
             }
-            return sender.sendPlainText(`Current version: ${current.sha}(${timeFormat(current.ts)}) is up to date`);
+            return sender.sendPlainText(
+                `Em đang chạy phiên bản mới nhất rồi, yo~\n${current.sha} · ${timeFormat(current.ts)}`,
+            );
         } catch (e) {
-            return sender.sendPlainText(`ERROR: ${(e as Error).message}`);
+            return sender.sendPlainText(`Ui, em chưa làm xong được.\nChi tiết · ${(e as Error).message}`);
         }
     };
 }
@@ -311,7 +323,9 @@ export class ModelsCommandHandler implements CommandHandler {
         const sender = context.senderForMessage(message);
         const current = currentProvider('chat');
         if (!current) {
-            return sender.sendPlainText('ERROR: No models. Add a provider in the admin panel first.');
+            return sender.sendPlainText(
+                'Kệ mô hình còn trống mất rồi. Anh thêm nhà cung cấp trong cài đặt giúp em nha.',
+            );
         }
         return sender.sendRawMessage({
             chat_id: message.chat.id,

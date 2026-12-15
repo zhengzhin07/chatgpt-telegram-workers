@@ -90,28 +90,28 @@ async function handleSystemCommand(
         // 普通命令(白名单用户可用)不在此拦截
         const isPrivate = chatType === 'private';
         if (command.privileged && isPrivate && (!ENV.ADMIN_ID || `${speakerId}` !== ENV.ADMIN_ID)) {
-            return sender.sendPlainText('ERROR: Permission denied');
+            return sender.sendPlainText('Em cần quyền quản trị để làm việc này nha.');
         }
         if (command.needAuth) {
             const roleList = command.needAuth(chatType);
             if (roleList) {
                 const chatRole = await loadChatRoleWithContext(chatId, speakerId, context);
                 if (chatRole === null) {
-                    return sender.sendPlainText('ERROR: Get chat role failed');
+                    return sender.sendPlainText('Em chưa kiểm tra được quyền trong nhóm. Anh thử lại giúp em nha.');
                 }
                 if (!roleList.includes(chatRole)) {
-                    return sender.sendPlainText(`ERROR: Permission denied, need ${roleList.join(' or ')}`);
+                    return sender.sendPlainText(`Em chỉ mở lệnh này cho quản trị viên nhóm nha.`);
                 }
             }
         }
     } catch (e) {
-        return sender.sendPlainText(`ERROR: ${(e as Error).message}`);
+        return sender.sendPlainText(`Ui, em chưa làm được thao tác này.\nChi tiết · ${(e as Error).message}`);
     }
     const subcommand = raw.substring(command.command.length).trim();
     try {
         return await command.handle(message, subcommand, context);
     } catch (e) {
-        return sender.sendPlainText(`ERROR: ${(e as Error).message}`);
+        return sender.sendPlainText(`Ui, em chưa làm được thao tác này.\nChi tiết · ${(e as Error).message}`);
     }
 }
 
@@ -147,7 +147,9 @@ async function handlePluginCommand(
                 return sender.sendPlainText(content);
         }
     } catch (e) {
-        return sender.sendPlainText(`ERROR: ${(e as Error).message}${description ? `\n${description}` : ''}`);
+        return sender.sendPlainText(
+            `Ui, em chưa làm được thao tác này.\nChi tiết · ${(e as Error).message}${description ? `\n${description}` : ''}`,
+        );
     }
 }
 
@@ -186,14 +188,14 @@ async function handleConfigShortcut(
     try {
         shortcut = parseConfigShortcut(value);
     } catch (e) {
-        return sender.sendPlainText(`ERROR: ${(e as Error).message}`);
+        return sender.sendPlainText(`Ui, em chưa làm được thao tác này.\nChi tiết · ${(e as Error).message}`);
     }
     if (shortcut === null) {
-        return sender.sendPlainText(`ERROR: Invalid config shortcut: ${value}`);
+        return sender.sendPlainText(`Hừm, em chưa hiểu cú pháp cài đặt. Anh xem ví dụ trong /help nha.`);
     }
     const role = await resolveConfigShortcutRole(message, speakerId, context);
     if (role === null) {
-        return sender.sendPlainText('ERROR: Permission denied');
+        return sender.sendPlainText('Em cần quyền quản trị để làm việc này nha.');
     }
     try {
         const current = await ENV.loadConfig(true);
@@ -202,9 +204,9 @@ async function handleConfigShortcut(
         const next = applyConfigShortcut(current, shortcut);
         await ENV.getConfigStore().save(next);
         await ENV.loadConfig(true);
-        return sender.sendPlainText(`Update config success: ${shortcut.summary}`);
+        return sender.sendPlainText(`Em lưu cài đặt mới rồi, yo~\n${shortcut.summary}`);
     } catch (e) {
-        return sender.sendPlainText(`ERROR: ${(e as Error).message}`);
+        return sender.sendPlainText(`Ui, em chưa làm được thao tác này.\nChi tiết · ${(e as Error).message}`);
     }
 }
 
@@ -263,7 +265,7 @@ export async function handleCommandMessage(
             } catch (e) {
                 return context
                     .senderForMessage(message)
-                    .sendPlainText(`ERROR: invalid plugin template: ${(e as Error).message}`);
+                    .sendPlainText(`Ui, em chưa đọc được cấu hình tiện ích này.\nChi tiết · ${(e as Error).message}`);
             }
         }
     }

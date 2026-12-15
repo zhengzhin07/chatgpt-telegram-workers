@@ -45,14 +45,15 @@ const INSULTS = [
     'do ngu',
     'oc cho',
 ];
+export const DEFAULT_BLOCKED_WORDS = new Set([...PROFANITY, ...INSULTS]);
 const REASONS = {
     profanity: { title: '🌶️ Hạ nhiệt câu chữ', reason: 'tin nhắn có từ chửi thề' },
     insult: { title: '🫶 Giữ lịch sự trong nhóm', reason: 'tin nhắn có cụm từ xúc phạm' },
     custom: { title: '🚧 Chạm vạch nội quy', reason: 'tin nhắn chứa từ cấm do admin đặt' },
 };
 
-function containsWord(text: string, words: string[]): boolean {
-    return words.some(word => text.includes(` ${word} `));
+function containsWord(text: string, words: string[], exceptions?: Set<string>): boolean {
+    return words.some(word => !exceptions?.has(word) && text.includes(` ${word} `));
 }
 
 function linksIn(text: string, entities: Telegram.MessageEntity[]): string[] {
@@ -110,6 +111,7 @@ export async function inspectGroupMessage(
     context: WorkerContext,
     customWords: string[],
     prefix: string,
+    exceptions: Set<string>,
 ): Promise<Response | null> {
     const store = context.groupSafetyStore;
     const user = message.from;
@@ -123,11 +125,11 @@ export async function inspectGroupMessage(
         spoken = spoken.replaceAll(link, ' ');
     }
     const text = ` ${normalizeKeyword(spoken)} `;
-    const violation = containsWord(text, INSULTS)
+    const violation = containsWord(text, INSULTS, exceptions)
         ? REASONS.insult
-        : containsWord(text, PROFANITY)
+        : containsWord(text, PROFANITY, exceptions)
           ? REASONS.profanity
-          : containsWord(text, customWords)
+          : containsWord(text, customWords, exceptions)
             ? REASONS.custom
             : null;
     if (!violation && !links.length) return null;
@@ -150,7 +152,7 @@ export async function inspectGroupMessage(
         if (strike.count <= MAX_STRIKES) {
             const next =
                 strike.count === MAX_STRIKES
-                    ? ' Lần tiếp theo sẽ bị ban khỏi nhóm.'
+                    ? ' Đây là lượt nhắc cuối rồi. Vi phạm thêm một lần, em sẽ đá đít khỏi nhóm nha.'
                     : ' Hạ giọng một chút rồi tám tiếp, ne~';
             return api.sendMessage({
                 ...destination,
@@ -162,7 +164,7 @@ export async function inspectGroupMessage(
         if (success) await logModeration(prefix, 'tu_cam_ban', user.id, message);
         return api.sendMessage({
             ...destination,
-            text: `${introduction}\nVi phạm lần ${strike.count}. ${success ? 'Em đã ban khỏi nhóm vì vượt 3 lượt nhắc.' : 'Telegram chưa cho em ban. Admin kiểm tra quyền Hạn chế thành viên giúp em.'}`,
+            text: `${introduction}\nVi phạm lần ${strike.count}. ${success ? 'Cạch! Em đá đít ra khỏi nhóm vì đã qua 3 lượt nhắc rồi.' : 'Telegram chưa cho em đá đít. Admin kiểm tra quyền Hạn chế thành viên giúp em nha.'}`,
         });
     }
 
@@ -243,7 +245,7 @@ export async function handleLinkReview(update: Telegram.Update, context: WorkerC
         return answer('Anh kết nối lại với nhóm Share đồ chùa để duyệt link này nha.');
     }
     if (!store || !isAdministrator((await chatMember(api, chatId, query.from.id))?.status)) {
-        return answer('Chỉ admin nhóm mới xem và duyệt được link này.');
+        return answer('Chỉ admin nhóm mới duyệt được link này. Em gửi nhờ admin xem nha.');
     }
     if (match[1] === 'view') {
         const post = await store(chatId, 'view', { id });
@@ -251,7 +253,7 @@ export async function handleLinkReview(update: Telegram.Update, context: WorkerC
     }
     const reject = match[1] === 'reject';
     const post = await store(chatId, 'claim', { id, reject });
-    if (!post) return answer('Link đang được xử lý, đã duyệt hoặc hết hạn.');
+    if (!post) return answer('Link này đang được xử lý, đã duyệt hoặc hết hạn mất rồi, ne~');
     if (reject) return answer('Em đã từ chối link này rồi.');
 
     const directApi = createTelegramBotAPI(context.SHARE_CONTEXT.botToken, api.baseURL);
@@ -262,7 +264,7 @@ export async function handleLinkReview(update: Telegram.Update, context: WorkerC
     return answer(
         success
             ? 'Em đã đăng link về đúng chủ đề rồi, yo~'
-            : 'Telegram chưa đăng được. Link vẫn trong hàng chờ để thử lại.',
+            : 'Ui, Telegram chưa đăng được. Em để link trong hàng chờ để anh thử lại nha.',
     );
 }
 
@@ -276,7 +278,9 @@ export async function groupSafetyCommand(
     const sender = context.senderForMessage(message);
     const store = context.groupSafetyStore;
     if (chatId !== SHARE_DO_CHUA_ID || !store)
-        return sender.sendPlainText('Tính năng duyệt link dùng trong nhóm Share đồ chùa.');
+        return sender.sendPlainText(
+            'Em đang trông link cho nhóm Share đồ chùa. Anh chọn nhóm đó để em mở hàng chờ nha.',
+        );
     if (command === 'duyetlink') {
         const posts = await store(chatId, 'list', {});
         if (!posts.length) return sender.sendPlainText('Hàng chờ đang trống rồi, ne~');

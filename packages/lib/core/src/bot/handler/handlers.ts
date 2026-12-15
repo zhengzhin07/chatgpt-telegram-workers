@@ -78,7 +78,9 @@ export class ServiceMessageFilter implements UpdateHandler {
 export class EnvChecker implements UpdateHandler {
     handle = async (update: Telegram.Update, context: WorkerContext): Promise<Response | null> => {
         if (!ENV.DATABASE) {
-            return context.senderForUpdate(update).sendPlainText('DATABASE Not Set');
+            return context
+                .senderForUpdate(update)
+                .sendPlainText('Kho dữ liệu của em chưa được kết nối. Nhờ chủ bot kiểm tra cấu hình nha.');
         }
         return null;
     };
@@ -109,7 +111,7 @@ export class AccessFilter implements UpdateHandler {
         if (!chatType || !chatID) {
             throw new Error('Invalid chat type or chat id');
         }
-        const text = `You are not in the white list, please contact the administrator to add you to the white list. Your chat_id: ${chatID}`;
+        const text = `Chat này chưa được cấp quyền sử dụng. Anh gửi ID này cho quản trị viên giúp em nha · ${chatID}`;
         const allowedUsers = new Set([...settings.allowedUserIds, ...(ENV.ADMIN_ID ? [ENV.ADMIN_ID] : [])]);
 
         // 私聊
@@ -135,7 +137,7 @@ export class AccessFilter implements UpdateHandler {
             return null;
         }
 
-        return sender.sendPlainText(`Not support chat type: ${chatType}`);
+        return sender.sendPlainText(`Em chưa dùng được trong kiểu chat này nha · ${chatType}`);
     };
 }
 
@@ -189,7 +191,7 @@ export class CallbackQueryHandler implements UpdateHandler {
                     ? settings.allowedUserIds.includes(String(cb.from.id))
                     : !!chat && settings.allowedGroupIds.includes(String(chat.id));
             if (settings.allowAllUsers && changesModel && !owner && !trustedChat) {
-                await answer('Anh có thể xem danh sách. Đổi mô hình chung cần quyền quản trị của bot.');
+                await answer('Anh xem danh sách được nha. Đổi mô hình chung thì em cần quyền quản trị của bot.');
                 return ok();
             }
 
@@ -197,7 +199,7 @@ export class CallbackQueryHandler implements UpdateHandler {
             if (chat && isGroupChat(chat.type) && (changesModel || !settings.allowAllUsers)) {
                 const role = await loadChatRoleWithContext(chat.id, cb.from.id, context);
                 if (!role || !['administrator', 'creator'].includes(role)) {
-                    await answer('No permission');
+                    await answer('Em chỉ để admin nhóm đổi mô hình chung nha.');
                     return ok();
                 }
             }
@@ -229,7 +231,7 @@ export class CallbackQueryHandler implements UpdateHandler {
             const providerIdx = Number(parts[1]);
             const provider = providers[providerIdx];
             if (!provider) {
-                await answer('Model list changed, send the command again');
+                await answer('Danh sách mô hình đổi rồi. Anh mở lại bằng /models nha.');
                 return ok();
             }
 
@@ -237,7 +239,7 @@ export class CallbackQueryHandler implements UpdateHandler {
             if (parts[0] === 'ml' || parts[0] === 'il') {
                 const entry = enabledProviders(kind).find(p => p.index === providerIdx);
                 if (!entry) {
-                    await answer('No models for this provider');
+                    await answer('Kệ của nhà cung cấp này chưa có mô hình nào nha.');
                     return ok();
                 }
                 await edit(
@@ -250,7 +252,7 @@ export class CallbackQueryHandler implements UpdateHandler {
             const modelIdx = Number(parts[2]);
             const model = provider.models[modelIdx];
             if (!model) {
-                await answer('Model list changed, send the command again');
+                await answer('Danh sách mô hình đổi rồi. Anh mở lại bằng /models nha.');
                 return ok();
             }
             // 派生新配置再保存,避免先原地改 ENV.CONFIG(save 失败会留下脏对象,并发请求也会交错)
@@ -270,7 +272,7 @@ export class CallbackQueryHandler implements UpdateHandler {
             );
         } catch (e) {
             console.error('callback query error:', e);
-            await answer(`ERROR: ${(e as Error).message}`).catch(() => undefined);
+            await answer('Ui, em chưa đổi được mô hình. Anh thử lại giúp em nha.');
         }
         return new Response('OK', { status: 200 });
     };
@@ -455,7 +457,9 @@ export class ChatHandler implements MessageHandler {
             return null;
         }
         if ((message.text ?? message.caption ?? '').trimStart().startsWith('/')) {
-            return context.senderForMessage(message).sendPlainText('Gõ /help để xem các lệnh hiện có của bot.');
+            return context
+                .senderForMessage(message)
+                .sendPlainText('Anh cần em làm gì nè? Gõ /help để xem em giúp được những gì nha.');
         }
         const params = await extractUserMessageItem(message, context);
         return chatWithMessage(message, params, context, null);

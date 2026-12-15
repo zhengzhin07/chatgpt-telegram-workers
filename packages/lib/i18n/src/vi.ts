@@ -16,7 +16,7 @@ const vi: I18n = {
             models: 'Đổi mô hình AI',
             admin: 'Mở cài đặt quản trị',
         },
-        new: { new_chat_start: 'Đã bắt đầu cuộc trò chuyện mới.' },
+        new: { new_chat_start: 'Em mở cuộc trò chuyện mới rồi nè. Anh kể tiếp đi, ne~' },
     },
     callback_query: {
         open_model_list: 'Mở danh sách mô hình',

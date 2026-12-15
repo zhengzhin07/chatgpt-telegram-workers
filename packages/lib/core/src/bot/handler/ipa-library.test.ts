@@ -136,10 +136,12 @@ it('shows the Start button publicly and lists and sends IPA files uploaded by th
     for (const user of [ADMIN, VISITOR]) {
         await bot.send(user, { text: '/start' });
         expect(bot.last()?.params.text).toBe('Em là vợ zhengzhin, anh cần em giúp gì nè? 🥰');
-        expect(bot.last()?.params.reply_markup).toMatchObject({
+        expect(bot.last()?.params.reply_markup).toEqual({
             inline_keyboard: [
                 [{ text: 'Lấy File IPA', callback_data: 'ipa:open' }],
-                [{ text: '📋 Các lệnh của bot', callback_data: 'toolkit:home' }],
+                [{ text: '🔎 Tìm File IPA', callback_data: 'ipa:search' }],
+                ...(user === ADMIN ? [[{ text: '🛡 Quản trị nhóm', callback_data: 'gp:home' }]] : []),
+                [{ text: '🌸 Em giúp gì được nè?', callback_data: 'toolkit:home' }],
             ],
         });
     }
@@ -148,11 +150,11 @@ it('shows the Start button publicly and lists and sends IPA files uploaded by th
     expect(bot.last()?.params.reply_markup).toMatchObject({ inline_keyboard: [] });
     await bot.send(VISITOR, { document: file(99) });
     expect(libraryKeys()).toHaveLength(0);
-    expect(bot.last()?.params.text).toContain('Tài khoản quản trị');
+    expect(bot.last()?.params.text).toContain('chủ bot cất file');
     await bot.send(ADMIN, { document: file(1) });
     await bot.send(ADMIN, { document: file(1) });
     expect(libraryKeys()).toHaveLength(1);
-    expect(bot.last()?.params.text).toContain('Đã thêm App 1.ipa');
+    expect(bot.last()?.params.text).toContain('Em cất App 1.ipa');
     await bot.tap('ipa:open');
     const markup = bot.last()?.params.reply_markup as Telegram.InlineKeyboardMarkup;
     expect(markup.inline_keyboard.flat().map(button => button.text)).toEqual(['App 1.ipa']);
@@ -287,8 +289,7 @@ it('keeps owner help focused on IPA, data and administration', async () => {
     await bot.send(ADMIN, { text: '/help' });
     const help = bot.last()?.params.text || '';
     for (const label of [
-        '/ipa',
-        '/timipa',
+        'mở kho hoặc tìm file',
         'gửi hoặc chuyển tiếp tệp .ipa',
         'settings.startMessage',
         'settings.systemInitMessage',
@@ -302,7 +303,7 @@ it('keeps owner help focused on IPA, data and administration', async () => {
     await bot.send(VISITOR, { text: '/start demo' });
     expect(bot.last()?.params.text).toBe('Chào mừng bạn!');
     await bot.send(ADMIN, { text: '/new' });
-    expect(bot.last()?.params.text).toBe('Đã bắt đầu cuộc trò chuyện mới.');
+    expect(bot.last()?.params.text).toContain('Em mở cuộc trò chuyện mới');
 });
 
 it('paginates files from multiple KV pages and keeps them available to a private visitor', async () => {

@@ -276,7 +276,7 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
     let post: TikTokPost | undefined;
     let video: string | File | undefined = message.has_protected_content ? undefined : message.video?.file_id;
     let reason =
-        'Em chưa lấy được bản tải công khai. Anh có thể gửi video kèm link TikTok trong chú thích để em đăng kèm nguồn.';
+        'Hừm, em chưa lấy được video từ link này. Anh gửi video kèm link TikTok trong chú thích, em đăng cùng nguồn nha.';
     try {
         const { url, response } = await resolveResponse(
             entry,
@@ -302,7 +302,7 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
         }
     } catch (error) {
         if (error instanceof FileTooLarge) {
-            reason = 'Video vượt giới hạn 20 MB của bot hoặc trang nguồn quá lớn.';
+            reason = 'Ui, video vượt 20 MB hoặc trang nguồn quá lớn nên em chưa mang qua được nha.';
         }
     }
     const caption = sourceCaption(source, post);
@@ -331,7 +331,7 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
             }
             return result;
         }
-        reason = 'Telegram chưa nhận được video. Anh mở link gốc bên dưới để xem nhé.';
+        reason = 'Ui, Telegram chưa nhận video. Em để link gốc bên dưới cho anh xem nha.';
     }
     return api.sendMessage({
         ...destination,

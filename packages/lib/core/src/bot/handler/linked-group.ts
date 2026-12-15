@@ -52,7 +52,7 @@ export async function connectGroup(
         );
     }
     if (!/^-[1-9]\d{0,15}$/.test(input) || !Number.isSafeInteger(Number(input)) || !message.from) {
-        return sender.sendPlainText('Dùng /ketnoinhom <ID nhóm>. Gõ /getid trong nhóm để lấy ID bắt đầu bằng dấu trừ.');
+        return sender.sendPlainText('Em cần ID nhóm bắt đầu bằng dấu trừ nha. Anh gõ /getid trong nhóm để lấy ID.');
     }
     const id = Number(input);
     const api = context.api;

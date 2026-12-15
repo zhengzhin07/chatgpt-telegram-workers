@@ -114,6 +114,28 @@ function fixture(canDelete = true) {
         records,
         demoted,
         reply: () => calls.filter(call => call.method === 'sendMessage').at(-1)?.payload.text,
+        async tap(data: string, from = ADMIN, chat: Telegram.Chat = ownerChat) {
+            const id = nextId++;
+            await ENV.loadConfig(true);
+            await handleUpdate(
+                TOKEN,
+                {
+                    update_id: id,
+                    callback_query: {
+                        id: String(id),
+                        from: member(from),
+                        chat_instance: 'panel-test',
+                        data,
+                        message: { chat, message_id: 500, date: 1700000000 },
+                    },
+                },
+                undefined,
+                { groupMemberDirectory: directory },
+            );
+            const menu = calls.findLast(call => call.method === 'sendMessage' || call.method === 'editMessageText');
+            const markup = menu?.payload.reply_markup as Telegram.InlineKeyboardMarkup | undefined;
+            return markup?.inline_keyboard?.flat() ?? [];
+        },
         async send(text: string, from = MEMBER, data: Partial<Telegram.Message> = {}) {
             const message_id = nextId++;
             await ENV.loadConfig(true);
@@ -142,6 +164,55 @@ function fixture(canDelete = true) {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('uses the private panel to configure keywords and remove both custom and default blocked words', async () => {
+    const bot = fixture();
+    const prefix = `group:management:${shareChat.id}:`;
+    const select = (items: Telegram.InlineKeyboardButton[], label: string) => {
+        const item = items.find(button => button.text.includes(label));
+        if (!item || !('callback_data' in item) || !item.callback_data) throw Error(`Missing button ${label}`);
+        expect(new TextEncoder().encode(item.callback_data).length).toBeLessThanOrEqual(64);
+        return item.callback_data;
+    };
+    await bot.send('/start', ADMIN, { chat: ownerChat });
+    const welcome = bot.calls.at(-1)?.payload.reply_markup as Telegram.InlineKeyboardMarkup;
+    expect(select(welcome.inline_keyboard.flat(), 'Quản trị nhóm')).toBe('gp:home');
+    const home = await bot.tap('gp:home');
+    const keywords = await bot.tap(select(home, 'Từ khóa'));
+    await bot.tap(select(keywords, 'Thêm từ khóa'));
+    const prompt = bot.calls.at(-1)?.payload;
+    expect(prompt?.reply_markup).toMatchObject({ force_reply: true });
+    const reply = {
+        ...bot.target(123),
+        chat: ownerChat,
+        from: { ...bot.member(123), is_bot: true },
+        message_id: 802,
+        text: String(prompt?.text),
+    };
+    await bot.send('xin ipa | Anh ghé kho của em nha!', ADMIN, { chat: ownerChat, reply_to_message: reply });
+    expect(bot.records.get(`${prefix}keyword:xin ipa`)).toBe('Anh ghé kho của em nha!');
+    await bot.send('/khoatu ajunk', ADMIN, { chat: ownerChat });
+    const blocked = await bot.tap(select(home, 'Từ cấm'));
+    const words = await bot.tap(select(blocked, 'Gỡ từ cấm'));
+    const removal = select(words, 'Gỡ · ajunk');
+    await bot.tap(removal, MEMBER, { id: MEMBER, type: 'private', first_name: 'Minh' });
+    expect(bot.records.get(`${prefix}blocked:ajunk`)).toBe('1');
+    const refreshed = await bot.tap(removal);
+    expect(bot.reply()).toContain('Em gỡ “ajunk”');
+    expect(refreshed.some(button => button.text === 'Gỡ · ajunk')).toBe(false);
+    expect(bot.records.has(`${prefix}blocked:ajunk`)).toBe(false);
+    const defaultWord = select(refreshed, 'Gỡ · cặc');
+    await bot.tap(defaultWord);
+    expect(bot.records.get(`${prefix}allowed-word:cặc`)).toBe('1');
+    await bot.send('/khoatu cặc', ADMIN, { chat: ownerChat });
+    expect(bot.records.has(`${prefix}allowed-word:cặc`)).toBe(false);
+    await bot.send(`/ketnoinhom ${GROUP}`, ADMIN, { chat: ownerChat });
+    await bot.tap(defaultWord);
+    expect(bot.calls.at(-1)?.payload.text).toContain('đổi nhóm');
+    await bot.send('khac | Không đổi nhóm mới', ADMIN, { chat: ownerChat, reply_to_message: reply });
+    expect(bot.reply()).toContain('đổi nhóm');
+    expect(bot.records.has(`group:management:${GROUP}:keyword:khac`)).toBe(false);
+});
 
 it('configures Share đồ chùa from the owner’s private chat and uses the new rules in the group', async () => {
     const bot = fixture();
@@ -294,9 +365,9 @@ it('rejects ambiguous names and accepts an explicit ID or Telegram user mention'
 it('isolates Vietnamese rules, welcomes, and contextual keyword replies per opt-in group', async () => {
     const bot = fixture();
     await bot.send('/quanlynhom bat');
-    expect(bot.reply()).toContain('dành cho quản trị viên');
+    expect(bot.reply()).toContain('cho admin');
     await bot.send('/quanlynhom bat', ADMIN);
-    expect(bot.reply()).toContain('Đã bật quản lý nhóm');
+    expect(bot.reply()).toContain('Em bật quản lý nhóm');
     expect(ENV.I18N.command.new.new_chat_start).toContain('cuộc trò chuyện mới');
     expect(ENV.CONFIG.settings.systemInitMessage).toContain('tiếng Việt');
     await bot.send('/datnoiquy Tôn trọng thành viên khác.', ADMIN);
@@ -321,9 +392,9 @@ it('counts warnings and limits mute and ban to group admins with restriction rig
     await bot.send('/quanlynhom bat', ADMIN);
     const reply_to_message = bot.target(MEMBER);
     await bot.send('/ban', LIMITED_ADMIN, { reply_to_message });
-    expect(bot.reply()).toContain('cần quyền hạn chế thành viên');
+    expect(bot.reply()).toContain('cần quyền Hạn chế thành viên');
     await bot.send('/ban', ADMIN, { reply_to_message: bot.target(OTHER_ADMIN) });
-    expect(bot.reply()).toContain('chỉ áp dụng cho thành viên thường');
+    expect(bot.reply()).toContain('với thành viên thường');
     expect(bot.calls.some(call => call.method === 'banChatMember')).toBe(false);
     await bot.send('/canhcao Không đúng nội quy', ADMIN, { reply_to_message });
     await bot.send('/canhcao', ADMIN, { reply_to_message });
@@ -342,7 +413,7 @@ it('counts warnings and limits mute and ban to group admins with restriction rig
         only_if_banned: true,
     });
     await bot.send('/nhatky');
-    expect(bot.reply()).toContain('dành cho quản trị viên');
+    expect(bot.reply()).toContain('cho admin');
     await bot.send('/nhatky', ADMIN);
     expect(bot.reply()).toContain('Cấm khỏi nhóm');
 });
@@ -351,9 +422,9 @@ it('deletes messages containing terms a group admin has blocked and keeps a mode
     const bot = fixture();
     await bot.send('/quanlynhom bat', ADMIN);
     await bot.send('/khoatu quảng cáo', LIMITED_ADMIN);
-    expect(bot.reply()).toContain('cần quyền xóa');
+    expect(bot.reply()).toContain('cần quyền Xóa');
     await bot.send('/khoatu quảng cáo', ADMIN);
-    expect(bot.reply()).toContain('vào từ cấm');
+    expect(bot.reply()).toContain('vào danh sách từ cấm');
     const beforeFilter = bot.calls.filter(call => call.method === 'deleteMessage').length;
     await bot.send('Đây là QUẢNG CÁO.');
     expect(bot.calls.filter(call => call.method === 'deleteMessage')).toHaveLength(beforeFilter + 1);
@@ -411,7 +482,7 @@ it('copies a video only after an admin explicitly replies and keeps it in the sa
     await bot.send('/video', MEMBER, { reply_to_message: video });
     await bot.send('/video', ADMIN, { reply_to_message: { ...video, has_protected_content: true } });
     expect(bot.calls.some(call => call.method === 'copyMessage')).toBe(false);
-    expect(bot.reply()).toContain('bảo vệ nội dung');
+    expect(bot.reply()).toContain('đang được bảo vệ');
     await bot.send('/video Video cho nhóm', ADMIN, { reply_to_message: video, message_thread_id: 12 });
     expect(bot.calls.find(call => call.method === 'copyMessage')?.payload).toEqual({
         chat_id: GROUP,

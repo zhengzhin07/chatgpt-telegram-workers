@@ -59,7 +59,7 @@ describe('privileged command gate', () => {
         // 未配置 ADMIN_ID:特权命令必须默认拒绝,不能因缺少配置而放行
         ENV.ADMIN_ID = '';
         await handleUpdate(TOKEN, privateMessage('/system'));
-        expect(sent.some(text => text.includes('Permission denied'))).toBe(true);
+        expect(sent.some(text => text.includes('cần quyền quản trị'))).toBe(true);
     });
 
     it('allows a privileged command from the configured ADMIN_ID', async () => {
@@ -68,7 +68,7 @@ describe('privileged command gate', () => {
         seedEnv();
         ENV.ADMIN_ID = `${USER}`;
         await handleUpdate(TOKEN, privateMessage('/system'));
-        expect(sent.some(text => text.includes('Permission denied'))).toBe(false);
+        expect(sent.some(text => text.includes('cần quyền quản trị'))).toBe(false);
         expect(sent.length).toBeGreaterThan(0);
     });
 
@@ -78,6 +78,6 @@ describe('privileged command gate', () => {
         seedEnv();
         ENV.ADMIN_ID = `${USER + 1}`;
         await handleUpdate(TOKEN, privateMessage('/system'));
-        expect(sent.some(text => text.includes('Permission denied'))).toBe(true);
+        expect(sent.some(text => text.includes('cần quyền quản trị'))).toBe(true);
     });
 });

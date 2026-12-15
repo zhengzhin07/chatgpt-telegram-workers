@@ -79,11 +79,19 @@ it('keeps a focused command panel and updates buttons left over from the old men
     const bot = fixture();
     await bot.send('/start menu');
     expect(bot.last()?.body).toMatchObject({
-        text: expect.stringContaining('Lệnh của bot'),
-        reply_markup: { inline_keyboard: [[{ text: 'Lấy File IPA', callback_data: 'ipa:open' }], expect.anything()] },
+        text: expect.stringContaining('Anh cần em giúp gì nè?'),
+        reply_markup: {
+            inline_keyboard: expect.arrayContaining([
+                [{ text: 'Lấy File IPA', callback_data: 'ipa:open' }],
+                [{ text: '🪪 Xem ID Telegram', callback_data: 'toolkit:getid' }],
+            ]),
+        },
     });
     await bot.tap('toolkit:games');
-    expect(bot.last()).toMatchObject({ method: 'editMessageText', body: { text: expect.stringContaining('/timipa') } });
+    expect(bot.last()).toMatchObject({
+        method: 'editMessageText',
+        body: { text: expect.stringContaining('mở kho hoặc tìm file') },
+    });
     await bot.send('/xucxac');
     expect(bot.last()?.body).toMatchObject({ text: expect.stringContaining('/help') });
     expect(bot.calls.some(call => call.method === 'sendDice')).toBe(false);

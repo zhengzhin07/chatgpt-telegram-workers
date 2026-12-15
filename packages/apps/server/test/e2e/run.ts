@@ -245,7 +245,7 @@ async function run(): Promise<void> {
             // 非白名单私聊用户 → 拒绝
             telegram.reset();
             await botClient.sendUpdate(textMessage({ chatId: 999, userId: 999, text: 'hello' }), SECRET_TOKEN);
-            s.expectIncludes('non-whitelisted private user rejected', telegram.lastText(999), 'white list');
+            s.expectIncludes('non-whitelisted private user rejected', telegram.lastText(999), 'chưa được cấp quyền');
 
             // 错误的 secret_token → 403、无出站
             telegram.reset();
@@ -416,7 +416,11 @@ async function run(): Promise<void> {
                 SECRET_TOKEN,
             );
             const answered = telegram.callsFor('answerCallbackQuery').at(-1);
-            s.expectIncludes('non-admin group callback denied', JSON.stringify(answered?.body ?? {}), 'No permission');
+            s.expectIncludes(
+                'non-admin group callback denied',
+                JSON.stringify(answered?.body ?? {}),
+                'admin nhóm đổi mô hình',
+            );
             s.finish();
         }
 
@@ -546,7 +550,7 @@ async function run(): Promise<void> {
                 textMessage({ chatId: ADMIN_ID, userId: ADMIN_ID, text: '/setu' }),
                 SECRET_TOKEN,
             );
-            s.expectIncludes('custom shortcut applied', telegram.lastText(ADMIN_ID), 'Update config success');
+            s.expectIncludes('custom shortcut applied', telegram.lastText(ADMIN_ID), 'Em lưu cài đặt mới rồi');
             s.expectEq('shortcut persisted', (await botClient.getConfig()).settings.language, 'en');
 
             // 非管理员在私聊用配置快捷指令 → 拒绝
@@ -555,7 +559,7 @@ async function run(): Promise<void> {
                 textMessage({ chatId, userId: WHITELIST_USER, text: '/setenv settings.language=zh-cn' }),
                 SECRET_TOKEN,
             );
-            s.expectIncludes('non-admin shortcut denied', telegram.lastText(chatId), 'Permission denied');
+            s.expectIncludes('non-admin shortcut denied', telegram.lastText(chatId), 'cần quyền quản trị');
 
             // 管理员直接使用 /setenv
             telegram.reset();
@@ -567,7 +571,7 @@ async function run(): Promise<void> {
                 }),
                 SECRET_TOKEN,
             );
-            s.expectIncludes('admin /setenv applied', telegram.lastText(ADMIN_ID), 'Update config success');
+            s.expectIncludes('admin /setenv applied', telegram.lastText(ADMIN_ID), 'Em lưu cài đặt mới rồi');
             s.expectEq('setenv persisted', (await botClient.getConfig()).settings.systemInitMessage, 'from-shortcut');
 
             // /delenv 还原默认
@@ -730,7 +734,7 @@ async function run(): Promise<void> {
             s.expectIncludes(
                 'group admin default switch applied',
                 telegram.lastText(GROUP_ID),
-                'Update config success',
+                'Em lưu cài đặt mới rồi',
             );
             s.expectEq('default switch persisted', (await botClient.getConfig()).defaultChatProvider, 'mock-chat');
 
@@ -745,7 +749,7 @@ async function run(): Promise<void> {
                 }),
                 SECRET_TOKEN,
             );
-            s.expectIncludes('group admin model switch applied', telegram.lastText(GROUP_ID), 'Update config success');
+            s.expectIncludes('group admin model switch applied', telegram.lastText(GROUP_ID), 'Em lưu cài đặt mới rồi');
 
             // 非管理员触发的自定义配置快捷指令按调用者身份被拒
             telegram.reset();
@@ -756,7 +760,7 @@ async function run(): Promise<void> {
             s.expectIncludes(
                 'custom shortcut by non-admin denied',
                 telegram.lastText(WHITELIST_USER),
-                'Permission denied',
+                'cần quyền quản trị',
             );
             s.finish();
         }
