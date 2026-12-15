@@ -2,7 +2,7 @@ import type * as Telegram from 'telegram-bot-api-types';
 import type { WorkerContext } from '../context';
 import type { MessageSender } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat } from '../auth';
-import { toolkitPage } from '../toolkit/menu';
+import { TOOLKIT_PRIVACY_ACTION, toolkitPage } from '../toolkit/menu';
 
 const privacy = [
     '🔒 Dữ liệu khi dùng bot',
@@ -33,9 +33,33 @@ function sendId(sender: MessageSender, message: Telegram.Message) {
 export async function handleToolkit(update: Telegram.Update, context: WorkerContext): Promise<Response | null> {
     const query = update.callback_query;
     if (query?.data?.startsWith('toolkit:') && query.message) {
+        const target = query.message;
         const sender = context.senderForCallback(query);
+        if (query.data === TOOLKIT_PRIVACY_ACTION && target.chat.type !== 'private') {
+            const acknowledged = await sender.api.answerCallbackQuery({
+                callback_query_id: query.id,
+                text: 'Mục này em để trong chat riêng nha.',
+            });
+            if ('reply_markup' in target && target.reply_markup) {
+                const keyboard = target.reply_markup.inline_keyboard
+                    .map(row =>
+                        row.filter(
+                            button => !('callback_data' in button && button.callback_data === TOOLKIT_PRIVACY_ACTION),
+                        ),
+                    )
+                    .filter(row => row.length > 0);
+                await sender.api
+                    .editMessageReplyMarkup({
+                        chat_id: target.chat.id,
+                        message_id: target.message_id,
+                        reply_markup: { inline_keyboard: keyboard },
+                    })
+                    .catch(() => undefined);
+            }
+            return acknowledged;
+        }
         await sender.api.answerCallbackQuery({ callback_query_id: query.id }).catch(() => undefined);
-        if (query.data === 'toolkit:privacy') {
+        if (query.data === TOOLKIT_PRIVACY_ACTION) {
             return sender.sendPlainText(privacy);
         }
         if (query.data === 'toolkit:getid') {
@@ -70,7 +94,7 @@ export async function handleToolkit(update: Telegram.Update, context: WorkerCont
         case 'getid':
             return sendId(sender, message);
         case 'privacy':
-            return sender.sendPlainText(privacy);
+            return message.chat.type === 'private' ? sender.sendPlainText(privacy) : new Response(null);
         default:
             return sender.sendRawMessage({
                 chat_id: message.chat.id,

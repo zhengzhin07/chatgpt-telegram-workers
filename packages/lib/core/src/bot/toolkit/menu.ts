@@ -7,6 +7,7 @@ export const TOOLKIT_BUTTON: Telegram.InlineKeyboardButton = {
     text: '🌸 Em giúp gì được nè?',
     callback_data: 'toolkit:home',
 };
+export const TOOLKIT_PRIVACY_ACTION = 'toolkit:privacy';
 
 export const TOOLKIT_COMMANDS = {
     getid: 'Xem ID Telegram',
@@ -28,7 +29,7 @@ export function toolkitPage(group: boolean): { text: string; reply_markup: Teleg
                 ...(ENV.DATABASE?.list ? IPA_LIBRARY_KEYBOARD.inline_keyboard : []),
                 ...(!group && ENV.DATABASE?.list ? [[IPA_SEARCH_BUTTON]] : []),
                 [{ text: '🪪 Xem ID Telegram', callback_data: 'toolkit:getid' }],
-                [{ text: '🔒 Quyền riêng tư', callback_data: 'toolkit:privacy' }],
+                ...(!group ? [[{ text: '🔒 Quyền riêng tư', callback_data: TOOLKIT_PRIVACY_ACTION }]] : []),
             ],
         },
     };

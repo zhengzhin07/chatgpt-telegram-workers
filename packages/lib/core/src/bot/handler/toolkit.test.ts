@@ -57,7 +57,7 @@ function fixture() {
                 message: { message_id, text, from: user(actor), chat: privateChat(actor), date: 1700000000, ...extra },
             });
         },
-        async tap(data: string) {
+        async tap(data: string, extra: Partial<Telegram.Message> = {}) {
             await ENV.loadConfig(true);
             return handleUpdate(TOKEN, {
                 update_id: ++nextId,
@@ -66,7 +66,7 @@ function fixture() {
                     from: user(VISITOR),
                     chat_instance: 'kit-test',
                     data,
-                    message: { date: 1700000000, message_id: 8, chat: privateChat(VISITOR) },
+                    message: { date: 1700000000, message_id: 8, chat: privateChat(VISITOR), ...extra },
                 },
             });
         },
@@ -109,4 +109,35 @@ it('answers group help and ID commands without calling AI for ordinary group mes
     expect(bot.last()?.body).toMatchObject({ text: expect.stringContaining('nhận ngay trong nhóm') });
     await bot.send('/getid', VISITOR, { chat: GROUP });
     expect(bot.last()?.body).toMatchObject({ text: expect.stringContaining('ID cuộc chat: -100555') });
+});
+
+it('shows privacy only in private chats and removes the button from old group menus when tapped', async () => {
+    const bot = fixture();
+    const privacy = { text: '🔒 Quyền riêng tư', callback_data: 'toolkit:privacy' };
+    const id = { text: '🪪 Xem ID Telegram', callback_data: 'toolkit:getid' };
+    await bot.send('/help', VISITOR, { chat: GROUP });
+    const { reply_markup } = bot.last()?.body as { reply_markup: Telegram.InlineKeyboardMarkup };
+    expect(reply_markup.inline_keyboard.flat()).not.toContainEqual(privacy);
+    expect(reply_markup.inline_keyboard.flat()).toContainEqual(id);
+    bot.calls.length = 0;
+    await bot.send('/privacy', VISITOR, { chat: GROUP });
+    expect(bot.calls).toHaveLength(0);
+    await bot.tap(privacy.callback_data, {
+        chat: GROUP,
+        reply_markup: { inline_keyboard: [[privacy], [id]] },
+    });
+    expect(bot.calls.map(call => call.method)).toEqual(['answerCallbackQuery', 'editMessageReplyMarkup']);
+    expect(bot.last()?.body).toEqual({
+        chat_id: GROUP.id,
+        message_id: 8,
+        reply_markup: { inline_keyboard: [[id]] },
+    });
+    await bot.send('/start menu');
+    expect(bot.last()?.body).toMatchObject({
+        reply_markup: { inline_keyboard: expect.arrayContaining([[privacy]]) },
+    });
+    await bot.tap(privacy.callback_data);
+    expect(bot.last()?.body).toMatchObject({ text: expect.stringContaining('Dữ liệu khi dùng bot') });
+    await bot.send('/privacy');
+    expect(bot.last()?.body).toMatchObject({ text: expect.stringContaining('Dữ liệu khi dùng bot') });
 });
