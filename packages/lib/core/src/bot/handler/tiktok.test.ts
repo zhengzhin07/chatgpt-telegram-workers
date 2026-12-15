@@ -261,7 +261,7 @@ it('lets Telegram fetch the official public download if the Worker receives a CD
         if (url === SHORT) return new Response(null, { status: 302, headers: { Location: PAGE } });
         if (url === PAGE) return page({ item_control: { can_repost: true } });
         if (url === CDN) return new Response(null, { status: 403 });
-        expect(url).toBe(BACKUP);
+        expect(url).toBe(BACKUP_POST);
         return Response.json({ code: -2 });
     });
     const scheduleGroupReplyDeletion = vi.fn(async () => {});
@@ -269,7 +269,7 @@ it('lets Telegram fetch the official public download if the Worker receives a CD
     await bot.send(SHORT, OWNER, {}, task => void tasks.push(task), { scheduleGroupReplyDeletion });
     await Promise.all(tasks);
 
-    expect(bot.requests).toEqual([SHORT, PAGE, CDN, BACKUP]);
+    expect(bot.requests).toEqual([SHORT, PAGE, CDN, BACKUP_POST]);
     expect(bot.telegram).toMatchObject([
         {
             method: 'sendVideo',
@@ -307,17 +307,21 @@ it('keeps the original link if Telegram also fails to fetch the public file', as
 });
 
 it('posts a watermarked video from a short link when TikTok allows reposting but omits its download URL', async () => {
-    const bot = fixture(url => {
+    const bot = fixture((url, request) => {
         if (url === SHORT) return new Response(null, { status: 301, headers: { Location: PAGE } });
         if (url === PAGE) return page({ item_control: { can_repost: true } }, '');
-        if (url === BACKUP) return Response.json({ code: 0, data: { id: ID, wmplay: BACKUP_CDN } });
+        if (url === BACKUP_POST) {
+            expect(request.method).toBe('POST');
+            expect(String(request.body)).toBe(new URLSearchParams({ url: SHORT }).toString());
+            return Response.json({ code: 0, data: { id: ID, wmplay: BACKUP_CDN } });
+        }
         expect(url).toBe(BACKUP_CDN);
         return new Response(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 0, 0, 0, 0]), {
             headers: { 'Content-Type': 'video/mp4' },
         });
     });
     await bot.send(SHORT, OWNER, { message_thread_id: undefined });
-    expect(bot.requests).toEqual([SHORT, PAGE, BACKUP, BACKUP_CDN]);
+    expect(bot.requests).toEqual([SHORT, PAGE, BACKUP_POST, BACKUP_CDN]);
     expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo', 'deleteMessage']);
     const form = bot.telegram[0].body as FormData;
     expect(String(form.get('caption'))).not.toContain(PAGE);
@@ -528,17 +532,52 @@ it('retries a transient backup outage but skips videos with downloads explicitly
     expect(restricted.telegram.map(call => call.method)).toEqual(['sendMessage']);
 });
 
+it('paces a short-link retry when the backup reports a per-second limit in a successful HTTP response', async () => {
+    const attempts: number[] = [];
+    const bot = fixture((url, request) => {
+        if (url === SHORT) return new Response(null, { status: 302, headers: { Location: PAGE } });
+        if (url === PAGE) return page({ item_control: { can_repost: true } }, '');
+        if (url === BACKUP_POST) {
+            expect(String(request.body)).toBe(new URLSearchParams({ url: SHORT }).toString());
+            attempts.push(performance.now());
+            return attempts.length === 1
+                ? Response.json({ code: -1, msg: 'Free Api Limit: 1 request/second.' })
+                : Response.json({ code: 0, data: { id: ID, wmplay: BACKUP_CDN } });
+        }
+        expect(url).toBe(BACKUP_CDN);
+        return new Response(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), {
+            headers: { 'Content-Type': 'video/mp4' },
+        });
+    });
+    await bot.send(SHORT);
+    expect(bot.requests).toEqual([SHORT, PAGE, BACKUP_POST, BACKUP_POST, BACKUP_CDN]);
+    expect(attempts[1] - attempts[0]).toBeGreaterThanOrEqual(1000);
+    expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo', 'deleteMessage']);
+    expect(bot.storedVideos.size).toBe(0);
+});
+
+it('honors an HTTP 429 Retry-After value that exceeds the remaining request time', async () => {
+    const bot = fixture(url => {
+        if (url === PAGE) return page({ item_control: { can_repost: true } }, '');
+        expect(url).toBe(BACKUP);
+        return new Response(null, { status: 429, headers: { 'Retry-After': '120' } });
+    });
+    await bot.send(PAGE);
+    expect(bot.requests).toEqual([PAGE, BACKUP]);
+    expect(bot.telegram.map(call => call.method)).toEqual(['sendMessage']);
+});
+
 it('downloads the clip for each send without storing or reading an old MP4 copy', async () => {
     let restricted = false;
     const bot = fixture((url, request) => {
         if (url === SHORT) return new Response(null, { status: 301, headers: { Location: PAGE } });
         if (url === PAGE) return page({ privateItem: restricted });
         if (url === CDN) return new Response(null, { status: 403 });
-        if (url === BACKUP) return Response.json({ code: -1, msg: 'Video lookup error' });
         if (url === BACKUP_POST) {
             expect(String(request.body)).toBe(new URLSearchParams({ url: SHORT }).toString());
-            return Response.json({ code: 0, data: { id: ID, wmplay: BACKUP_CDN } });
+            return Response.json({ code: -1, msg: 'Video lookup error' });
         }
+        if (url === BACKUP) return Response.json({ code: 0, data: { id: ID, wmplay: BACKUP_CDN } });
         expect(url).toBe(BACKUP_CDN);
         return new Response(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), {
             headers: { 'Content-Type': 'video/mp4' },
@@ -547,11 +586,11 @@ it('downloads the clip for each send without storing or reading an old MP4 copy'
     const legacyKey = `tiktok:mp4:${ID}`;
     bot.storedVideos.set(legacyKey, 'AAAAIGZ0eXA=');
     await bot.send(SHORT);
-    expect(bot.requests).toEqual([SHORT, PAGE, CDN, BACKUP, BACKUP_POST, BACKUP_CDN]);
+    expect(bot.requests).toEqual([SHORT, PAGE, CDN, BACKUP_POST, BACKUP, BACKUP_CDN]);
     bot.requests.length = 0;
     bot.telegram.length = 0;
     await bot.send(SHORT);
-    expect(bot.requests).toEqual([SHORT, PAGE, CDN, BACKUP, BACKUP_POST, BACKUP_CDN]);
+    expect(bot.requests).toEqual([SHORT, PAGE, CDN, BACKUP_POST, BACKUP, BACKUP_CDN]);
     expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo', 'deleteMessage']);
     expect([...bot.storedVideos.entries()]).toEqual([[legacyKey, 'AAAAIGZ0eXA=']]);
     restricted = true;

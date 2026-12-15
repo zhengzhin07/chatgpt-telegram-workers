@@ -10,6 +10,8 @@ const PAGE_LIMIT = 3 * 1024 * 1024;
 const VIDEO_LIMIT_MB = 45;
 const VIDEO_LIMIT = VIDEO_LIMIT_MB * 1024 * 1024;
 const GROUP_REPLY_LIFETIME_MS = 60_000;
+const SOURCE_BUDGET_MS = 22_000;
+const BACKUP_RETRY_INTERVAL_MS = 1_250;
 const VIDEO_PATH = /^\/@([\w.]{1,50})\/video\/(\d{15,25})\/?$/;
 const PAGE_HOSTS = new Set(['www.tiktok.com', 'tiktok.com', 'm.tiktok.com']);
 const SHORT_HOSTS = new Set(['vm.tiktok.com', 'vt.tiktok.com']);
@@ -46,6 +48,13 @@ class SourceUnavailable extends Error {
     }
 }
 class BackupLookupFailed extends Error {}
+
+class BackupRateLimited extends Error {
+    constructor(readonly retryAfter: string | null) {
+        super('TikTok backup rate limited');
+    }
+}
+
 function isHttps(url: URL): boolean {
     return url.protocol === 'https:' && !url.username && !url.password && !url.port;
 }
@@ -284,6 +293,11 @@ async function downloadBackupVideo(
         redirect: 'manual',
         signal: AbortSignal.any([signal, AbortSignal.timeout(6000)]),
     });
+    const retryAfter = response.headers.get('Retry-After');
+    if (response.status === 429) {
+        await response.body?.cancel();
+        throw new BackupRateLimited(retryAfter);
+    }
     if (!response.ok) {
         await response.body?.cancel();
         throw new SourceUnavailable(response.status);
@@ -293,9 +307,11 @@ async function downloadBackupVideo(
         msg?: string;
         data?: { id?: string; wmplay?: string; wm_size?: number };
     };
-    const unavailable =
-        typeof result.msg === 'string' &&
-        /private|deleted|copyright|permission|forbidden|protected|rate limit/i.test(result.msg);
+    const message = typeof result.msg === 'string' ? result.msg : '';
+    if (result.code !== 0 && /rate.?limit|api limit|too many requests/i.test(message)) {
+        throw new BackupRateLimited(retryAfter);
+    }
+    const unavailable = /private|deleted|copyright|permission|forbidden|protected/i.test(message);
     if (result.code === -1 && !unavailable) throw new BackupLookupFailed();
     if (result.code !== 0 || result.data?.id !== id || typeof result.data.wmplay !== 'string' || !result.data.wmplay) {
         throw new Error('No matching watermarked video at the backup provider');
@@ -346,6 +362,12 @@ function temporaryFailure(error: unknown): boolean {
     );
 }
 
+function backupRetryDelay(error: BackupRateLimited, attempt: number): number {
+    const seconds = Number(error.retryAfter);
+    const retryAfter = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(error.retryAfter ?? '') - Date.now();
+    return Math.max(retryAfter || 0, BACKUP_RETRY_INTERVAL_MS * (attempt + 1));
+}
+
 async function downloadPublicVideo(
     post: TikTokPost,
     id: string,
@@ -358,7 +380,8 @@ async function downloadPublicVideo(
         official.length > 0 || post.downloadEnabled === true || post.item_control?.can_download === true;
     if (!verifiedDownload && post.item_control?.can_repost !== true) return undefined;
 
-    const signal = AbortSignal.timeout(22_000);
+    const deadline = performance.now() + SOURCE_BUDGET_MS;
+    const signal = AbortSignal.timeout(SOURCE_BUDGET_MS);
     const officialSignal = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
     let tooLarge = false;
     let telegramSource: URL | undefined;
@@ -405,13 +428,25 @@ async function downloadPublicVideo(
             tooLarge ||= error instanceof FileTooLarge;
         }
     }
-    for (const method of ['GET', 'POST'] as const) {
-        if (signal.aborted) break;
+    let method: 'GET' | 'POST' = VIDEO_PATH.test(entry.pathname) ? 'GET' : 'POST';
+    let triedAlternate = false;
+    for (let attempt = 0; attempt < 3 && !signal.aborted; attempt++) {
         try {
             return await downloadBackupVideo(id, pageUrl, entry, signal, method);
         } catch (error) {
             tooLarge ||= error instanceof FileTooLarge;
-            if (!temporaryFailure(error)) break;
+            if (attempt === 2) break;
+            let delay = BACKUP_RETRY_INTERVAL_MS;
+            if (error instanceof BackupRateLimited) {
+                delay = backupRetryDelay(error, attempt);
+            } else if (!triedAlternate && temporaryFailure(error)) {
+                method = method === 'GET' ? 'POST' : 'GET';
+                triedAlternate = true;
+            } else {
+                break;
+            }
+            if (performance.now() + delay + 750 >= deadline || signal.aborted) break;
+            await new Promise<void>(resolve => setTimeout(resolve, delay));
         }
     }
     if (tooLarge) throw new FileTooLarge();
