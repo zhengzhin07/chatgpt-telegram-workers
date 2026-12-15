@@ -9,6 +9,7 @@ import { isGroupChat, isOwnerPrivateChat, TELEGRAM_AUTH_CHECKER } from '../auth'
 import { chatWithMessage } from '../chat';
 import { GROUP_PANEL_BUTTON } from '../group-panel-button';
 import { agentSummary, currentProvider, providerKeyboard, providerPage } from '../handler/handlers';
+import { IPA_REMOVE_BUTTON } from '../ipa-library';
 import { toolkitPage } from '../toolkit/menu';
 import { privateStartMessage } from './start-message';
 
@@ -96,7 +97,7 @@ export class HelpCommandHandler implements CommandHandler {
                 '/khoatu <từ hoặc cụm từ> — Thêm từ cấm',
                 '/duyetlink — Mở hàng chờ duyệt link',
                 '',
-                'Để thêm file IPA, gửi hoặc chuyển tiếp tệp .ipa vào chat riêng này.',
+                'Để thêm file IPA, gửi hoặc chuyển tiếp tệp .ipa vào chat riêng này. Anh chạm Gỡ file IPA để dọn kho nha.',
             ].join('\n');
         }
         if (isOwner) {
@@ -115,7 +116,13 @@ export class HelpCommandHandler implements CommandHandler {
             text: helpMsg,
             reply_markup:
                 isOwner && ENV.DATABASE?.list
-                    ? { inline_keyboard: [[GROUP_PANEL_BUTTON], ...page.reply_markup.inline_keyboard] }
+                    ? {
+                          inline_keyboard: [
+                              [GROUP_PANEL_BUTTON],
+                              [IPA_REMOVE_BUTTON],
+                              ...page.reply_markup.inline_keyboard,
+                          ],
+                      }
                     : page.reply_markup,
         });
     };

@@ -140,7 +140,12 @@ it('shows the Start button publicly and lists and sends IPA files uploaded by th
             inline_keyboard: [
                 [{ text: 'Lấy File IPA', callback_data: 'ipa:open' }],
                 [{ text: '🔎 Tìm File IPA', callback_data: 'ipa:search' }],
-                ...(user === ADMIN ? [[{ text: '🛡 Quản trị nhóm', callback_data: 'gp:home' }]] : []),
+                ...(user === ADMIN
+                    ? [
+                          [{ text: '🗑 Gỡ file IPA', callback_data: 'ipa:manage' }],
+                          [{ text: '🛡 Quản trị nhóm', callback_data: 'gp:home' }],
+                      ]
+                    : []),
                 [{ text: '🌸 Em giúp gì được nè?', callback_data: 'toolkit:home' }],
             ],
         });
@@ -170,6 +175,56 @@ it('shows the Start button publicly and lists and sends IPA files uploaded by th
             caption: expect.stringContaining('File của anh đây. Em mang tới tận chat rồi, yo~'),
         },
     });
+});
+
+it('requires the owner’s confirmation, protects a re-upload, and stops delivery through old links after removal', async () => {
+    const bot = setup();
+    const group: Telegram.Chat = { id: -100441, type: 'supergroup', title: 'Nhóm dùng thử' };
+    const button = (label: string) => {
+        const markup = bot.last()?.params.reply_markup as Telegram.InlineKeyboardMarkup;
+        const match = markup.inline_keyboard.flat().find(item => item.text.includes(label));
+        if (!match || !('callback_data' in match) || !match.callback_data) throw Error(`Missing button ${label}`);
+        expect(new TextEncoder().encode(match.callback_data).length).toBeLessThanOrEqual(64);
+        return match.callback_data;
+    };
+    await bot.send(ADMIN, { document: file(1) });
+    await bot.send(ADMIN, { document: file(2) });
+    await bot.tap('ipa:open');
+    const oldDownload = button('App 1.ipa');
+    const key = `ipa:library:${oldDownload.split(':')[2]}`;
+    // Entries created before this feature have no upload revision.
+    bot.entries.set(key, {
+        value: JSON.stringify({ name: 'App 1.ipa', fileId: 'file-1' }),
+        metadata: { name: 'App 1.ipa' },
+    });
+    await bot.tap('ipa:manage', ADMIN);
+    const select = button('App 1.ipa');
+    await bot.tap(select, ADMIN);
+    expect(bot.last()?.params.text).toContain('Chốt giúp em');
+    const confirmation = button('Xác nhận gỡ');
+    const cancel = button('Giữ file');
+    expect(bot.entries.has(key)).toBe(true);
+    await bot.tap(confirmation, VISITOR);
+    expect(bot.last()?.method).toBe('answerCallbackQuery');
+    await bot.tap(confirmation, ADMIN, group);
+    expect(bot.last()?.method).toBe('answerCallbackQuery');
+    expect(bot.entries.has(key)).toBe(true);
+    await bot.tap(cancel, ADMIN);
+    expect(bot.last()?.params.text).toContain('Anh chọn file');
+    expect(bot.entries.has(key)).toBe(true);
+    await bot.send(ADMIN, { document: file(1) });
+    await bot.tap(confirmation, ADMIN);
+    expect(bot.last()?.params.text).toContain('vừa được cập nhật');
+    expect(bot.entries.has(key)).toBe(true);
+    await bot.tap(select, ADMIN);
+    await bot.tap(button('Xác nhận gỡ'), ADMIN);
+    expect(bot.last()?.params.text).toContain('Em gỡ “App 1.ipa” khỏi kho IPA');
+    expect(bot.entries.has(key)).toBe(false);
+    expect(button('App 2.ipa')).toContain('ipa:rm:');
+    await bot.tap(oldDownload);
+    expect(bot.last()?.params.text).toContain('rời kệ');
+    await bot.send(VISITOR, { text: '/timipa App 1' });
+    expect(bot.last()?.params.text).toContain('chưa thấy');
 });
 
 it('opens and sends an IPA in the same group topic without a private chat', async () => {
@@ -322,4 +377,8 @@ it('paginates files from multiple KV pages and keeps them available to a private
     expect(bot.last()?.params.text).toContain('Trang 2/2');
     const last = bot.last()?.params.reply_markup as Telegram.InlineKeyboardMarkup;
     expect(last.inline_keyboard.flat().map(button => button.text)).toEqual(['App 11.ipa', '‹ Trang trước']);
+    await bot.tap('ipa:manage', ADMIN);
+    await bot.tap('ipa:manage:1', ADMIN);
+    const removal = bot.last()?.params.reply_markup as Telegram.InlineKeyboardMarkup;
+    expect(removal.inline_keyboard.flat().map(button => button.text)).toEqual(['App 11.ipa', '‹ Trang trước']);
 });

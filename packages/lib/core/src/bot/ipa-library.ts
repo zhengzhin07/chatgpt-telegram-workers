@@ -2,28 +2,33 @@ import type * as Telegram from 'telegram-bot-api-types';
 import type { WorkerContext } from './context';
 import { ENV } from '@chatgpt-telegram-workers/config';
 import type { MessageSender } from '@chatgpt-telegram-workers/telegram';
-import { isGroupChat } from './auth';
+import { isGroupChat, isOwnerPrivateChat } from './auth';
 
 const FILE_PREFIX = 'ipa:library:';
 const PAGE_SIZE = 10;
 const IPA_LIST_LIFETIME_MS = 30_000;
 const OPEN_LIBRARY = 'ipa:open';
 const SEARCH_LIBRARY = 'ipa:search';
+const MANAGE_LIBRARY = 'ipa:manage';
 const SEARCH_PROMPT = '🔎 Anh gửi tên app hoặc phiên bản ngay dưới tin này, em lục kệ cho nha, ne~';
 const FILE_ACTION = /^ipa:file:([a-f0-9]{32})$/;
 const PAGE_ACTION = /^ipa:page:(\d{1,8})$/;
+const MANAGE_PAGE = /^ipa:manage(?::(\d{1,8}))?$/;
+const REMOVE_ACTION = /^ipa:rm:([a-f0-9]{32}):(\d{1,8})(?::([a-f0-9]{12}))?$/;
 const FILE_LINK = /^\/start\s+ipa_file_([a-f0-9]{32})$/;
 const SEARCH = /^\/timipa(?:@([a-z0-9_]+))?(?:\s+([\s\S]+))?$/i;
 
 interface IpaFile {
     name: string;
     fileId: string;
+    revision?: string;
 }
 
 export const IPA_LIBRARY_KEYBOARD: Telegram.InlineKeyboardMarkup = {
     inline_keyboard: [[{ text: 'Lấy File IPA', callback_data: OPEN_LIBRARY }]],
 };
 export const IPA_SEARCH_BUTTON = { text: '🔎 Tìm File IPA', callback_data: SEARCH_LIBRARY } as const;
+export const IPA_REMOVE_BUTTON = { text: '🗑 Gỡ file IPA', callback_data: MANAGE_LIBRARY } as const;
 
 function libraryAvailable(chat: Telegram.Chat): boolean {
     const settings = ENV.CONFIG.settings;
@@ -35,8 +40,8 @@ function libraryAvailable(chat: Telegram.Chat): boolean {
     );
 }
 
-async function fileKey(fileUniqueId: string): Promise<string> {
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(fileUniqueId));
+async function fileDigest(value: string): Promise<string> {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
     return [...new Uint8Array(digest, 0, 16)].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
@@ -46,14 +51,18 @@ async function saveFile(message: Telegram.Message, context: WorkerContext): Prom
         return null;
     }
     const sender = context.senderForMessage(message);
-    if (!message.from || message.from.is_bot || String(message.from.id) !== ENV.ADMIN_ID) {
+    if (!isOwnerPrivateChat(message.chat, message.from)) {
         return sender.sendPlainText(
             'Em để chủ bot cất file vào kho nha. Anh muốn lấy file thì chạm ô Lấy File IPA, ne~ 🌸',
         );
     }
-    const file: IpaFile = { name: Array.from(document.file_name).slice(0, 180).join(''), fileId: document.file_id };
+    const file: IpaFile = {
+        name: Array.from(document.file_name).slice(0, 180).join(''),
+        fileId: document.file_id,
+        revision: crypto.randomUUID(),
+    };
     try {
-        const key = `${FILE_PREFIX}${await fileKey(document.file_unique_id)}`;
+        const key = `${FILE_PREFIX}${await fileDigest(document.file_unique_id)}`;
         await ENV.DATABASE.put(key, JSON.stringify(file), { metadata: { name: file.name } });
         return sender.sendPlainText(`📦 Em cất ${file.name} lên kệ rồi. Thêm được một món nữa, yatta!`);
     } catch {
@@ -78,11 +87,17 @@ async function libraryFiles(): Promise<{ id: string; name: string }[]> {
     return files.sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }) || a.id.localeCompare(b.id));
 }
 
-async function libraryPage(page: number): Promise<{ text: string; reply_markup: Telegram.InlineKeyboardMarkup }> {
-    const files = await libraryFiles();
+async function libraryPage(
+    page: number,
+    removal?: { notice?: string; removedId?: string },
+): Promise<{ text: string; reply_markup: Telegram.InlineKeyboardMarkup }> {
+    const files = (await libraryFiles()).filter(file => file.id !== removal?.removedId);
+    const heading = removal?.notice ? `${removal.notice}\n\n` : '';
     if (!files.length) {
         return {
-            text: '📦 Kho IPA của em\n\nƠ, kệ còn trống trơn! Chưa có file IPA nào hết. Chủ bot gửi hoặc chuyển tiếp tệp .ipa vào chat riêng giúp em, ne~ 🌱',
+            text: removal
+                ? `${heading}🗑 Gỡ file IPA\n\nKệ trống rồi. Anh có thể gửi tệp .ipa mới vào đây để em cất lên nha.`
+                : '📦 Kho IPA của em\n\nƠ, kệ còn trống trơn! Chưa có file IPA nào hết. Chủ bot gửi hoặc chuyển tiếp tệp .ipa vào chat riêng giúp em, ne~ 🌱',
             reply_markup: { inline_keyboard: [] },
         };
     }
@@ -90,19 +105,27 @@ async function libraryPage(page: number): Promise<{ text: string; reply_markup: 
     const current = Math.min(page, pages - 1);
     const keyboard: Telegram.InlineKeyboardButton[][] = files
         .slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE)
-        .map(file => [{ text: file.name, callback_data: `ipa:file:${file.id}` }]);
+        .map(file => [
+            {
+                text: file.name,
+                callback_data: removal ? `ipa:rm:${file.id}:${current}` : `ipa:file:${file.id}`,
+            },
+        ]);
     const arrows: Telegram.InlineKeyboardButton[] = [];
+    const navigation = removal ? MANAGE_LIBRARY : 'ipa:page';
     if (current > 0) {
-        arrows.push({ text: '‹ Trang trước', callback_data: `ipa:page:${current - 1}` });
+        arrows.push({ text: '‹ Trang trước', callback_data: `${navigation}:${current - 1}` });
     }
     if (current + 1 < pages) {
-        arrows.push({ text: 'Trang sau ›', callback_data: `ipa:page:${current + 1}` });
+        arrows.push({ text: 'Trang sau ›', callback_data: `${navigation}:${current + 1}` });
     }
     if (arrows.length) {
         keyboard.push(arrows);
     }
     return {
-        text: `📦 Kho IPA của em · Trang ${current + 1}/${pages}\n\nEm xếp file sẵn cả rồi. Anh chạm tên file là em gửi ngay ở đây, yo~ 🌸\n\nMuốn tìm nhanh thì gõ /timipa kèm tên app hoặc phiên bản.`,
+        text: removal
+            ? `${heading}🗑 Gỡ file IPA · Trang ${current + 1}/${pages}\n\nAnh chọn file muốn gỡ khỏi kho, rồi xác nhận giúp em nha.`
+            : `📦 Kho IPA của em · Trang ${current + 1}/${pages}\n\nEm xếp file sẵn cả rồi. Anh chạm tên file là em gửi ngay ở đây, yo~ 🌸\n\nMuốn tìm nhanh thì gõ /timipa kèm tên app hoặc phiên bản.`,
         reply_markup: { inline_keyboard: keyboard },
     };
 }
@@ -171,9 +194,78 @@ async function sendLibraryFile(sender: MessageSender, id: string, thread?: numbe
         : sender.sendPlainText('Ui, file chưa gửi qua được. Anh chạm tên file lại giúp em nha.');
 }
 
+async function handleRemovalButton(query: Telegram.CallbackQuery, context: WorkerContext): Promise<Response | null> {
+    const message = query.message;
+    const data = query.data ?? '';
+    const pageMatch = MANAGE_PAGE.exec(data);
+    const action = REMOVE_ACTION.exec(data);
+    if (!message || (!pageMatch && !action)) return null;
+    const api = context.api;
+    if (!isOwnerPrivateChat(message.chat, query.from)) {
+        return api.answerCallbackQuery({
+            callback_query_id: query.id,
+            text: 'Em để chủ bot gỡ file IPA trong chat riêng nha.',
+            show_alert: true,
+        });
+    }
+    const chatId = message.chat.id;
+    const page = Number(pageMatch?.[1] ?? action?.[2] ?? 0);
+    const edit = (
+        content: Pick<Telegram.SendMessageParams, 'text'> & { reply_markup: Telegram.InlineKeyboardMarkup },
+    ) => api.editMessageText({ chat_id: chatId, message_id: message.message_id, ...content });
+    await api.answerCallbackQuery({ callback_query_id: query.id }).catch(() => undefined);
+    try {
+        if (!action) {
+            const content = await libraryPage(page, {});
+            return data === MANAGE_LIBRARY
+                ? await api.sendMessage({ chat_id: chatId, ...content })
+                : await edit(content);
+        }
+        const [, id, , confirmation] = action;
+        const key = `${FILE_PREFIX}${id}`;
+        const saved = await ENV.DATABASE.get(key);
+        if (!saved) {
+            return await edit(await libraryPage(page, { notice: 'File này đã rời kệ rồi, ne~', removedId: id }));
+        }
+        const file = JSON.parse(saved) as IpaFile;
+        const stamp = (await fileDigest(saved)).slice(0, 12);
+        if (!confirmation) {
+            return await edit({
+                text: `🗑 Anh muốn gỡ “${file.name}” khỏi kho IPA hả? Chốt giúp em một lần nữa nha.`,
+                reply_markup: {
+                    inline_keyboard: [
+                        [{ text: '🗑 Xác nhận gỡ', callback_data: `ipa:rm:${id}:${page}:${stamp}` }],
+                        [{ text: '‹ Giữ file', callback_data: `${MANAGE_LIBRARY}:${page}` }],
+                    ],
+                },
+            });
+        }
+        if (confirmation !== stamp) {
+            return await edit(
+                await libraryPage(page, {
+                    notice: 'File này vừa được cập nhật. Anh chọn lại giúp em để khỏi gỡ nhầm nha.',
+                }),
+            );
+        }
+        await ENV.DATABASE.delete(key);
+        const notice = `✂️ Em gỡ “${file.name}” khỏi kho IPA rồi, yo~`;
+        const result = await libraryPage(page, { notice, removedId: id })
+            .then(edit)
+            .catch(() => null);
+        return result?.ok ? result : context.senderForCallback(query).sendPlainText(notice);
+    } catch {
+        return context
+            .senderForCallback(query)
+            .sendPlainText('Ui, em chưa xử lý được danh sách gỡ file. Anh thử lại nha.');
+    }
+}
+
 async function handleLibraryButton(query: Telegram.CallbackQuery, context: WorkerContext): Promise<Response | null> {
     const message = query.message;
     const data = query.data || '';
+    if (data.startsWith(MANAGE_LIBRARY) || data.startsWith('ipa:rm:')) {
+        return handleRemovalButton(query, context);
+    }
     const fileMatch = FILE_ACTION.exec(data);
     const pageMatch = PAGE_ACTION.exec(data);
     if (
