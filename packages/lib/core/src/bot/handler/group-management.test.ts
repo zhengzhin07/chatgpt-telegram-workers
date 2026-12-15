@@ -12,6 +12,8 @@ const ADMIN = 101;
 const LIMITED_ADMIN = 102;
 const MEMBER = 103;
 const OTHER_ADMIN = 104;
+const ownerChat = { id: ADMIN, type: 'private', first_name: 'Chủ bot' } as const;
+const shareChat = { id: SHARE_DO_CHUA_ID, type: 'supergroup', title: 'Share đồ chùa' } as const;
 
 function fixture(canDelete = true) {
     const records = new Map<string, string>([
@@ -58,6 +60,7 @@ function fixture(canDelete = true) {
         },
     };
     const banned = new Set<number>();
+    const demoted = new Set<number>();
     vi.stubGlobal(
         'fetch',
         vi.fn(async (url: string, init: RequestInit) => {
@@ -67,12 +70,18 @@ function fixture(canDelete = true) {
             if (method === 'getMe') {
                 return Response.json({ ok: true, result: { username: 'group_test_bot' } });
             }
+            if (method === 'getChat') {
+                return Response.json({
+                    ok: true,
+                    result: { id: payload.chat_id, type: 'supergroup', title: 'Nhóm thử' },
+                });
+            }
             if (method === 'deleteMessage' && !canDelete) {
                 return Response.json({ ok: false }, { status: 403 });
             }
             if (method === 'getChatMember') {
                 const user = Number(payload.user_id);
-                const admin = user === ADMIN || user === LIMITED_ADMIN || user === OTHER_ADMIN;
+                const admin = !demoted.has(user) && [ADMIN, LIMITED_ADMIN, OTHER_ADMIN, 123].includes(user);
                 const status = admin ? 'administrator' : banned.has(user) ? 'kicked' : 'member';
                 return Response.json({
                     ok: true,
@@ -103,6 +112,7 @@ function fixture(canDelete = true) {
         calls,
         members,
         records,
+        demoted,
         reply: () => calls.filter(call => call.method === 'sendMessage').at(-1)?.payload.text,
         async send(text: string, from = MEMBER, data: Partial<Telegram.Message> = {}) {
             const message_id = nextId++;
@@ -132,6 +142,57 @@ function fixture(canDelete = true) {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('configures Share đồ chùa from the owner’s private chat and uses the new rules in the group', async () => {
+    const bot = fixture();
+    const prefix = `group:management:${shareChat.id}:`;
+    await bot.send('/ketnoinhom', ADMIN, { chat: ownerChat });
+    expect(bot.reply()).toContain(shareChat.title);
+    await bot.send('/quanlynhom bat', ADMIN, { chat: ownerChat });
+    await bot.send('/tukhoa thử tính năng | Em nghe đây!', ADMIN, { chat: ownerChat });
+    await bot.send('/khoatu link rác', ADMIN, { chat: ownerChat });
+    await bot.send('/datnoiquy Đọc kỹ trước khi chia sẻ.', ADMIN, { chat: ownerChat });
+    expect(bot.records.get(`${prefix}keyword:thử tính năng`)).toBe('Em nghe đây!');
+    expect(bot.records.get(`${prefix}blocked:link rác`)).toBe('1');
+    expect(bot.calls.filter(call => call.method === 'sendMessage').every(call => call.payload.chat_id === ADMIN)).toBe(
+        true,
+    );
+    await bot.send('thử tính năng', MEMBER, { chat: shareChat });
+    expect(bot.calls.at(-1)?.payload).toMatchObject({ chat_id: shareChat.id, text: 'Em nghe đây!' });
+    await bot.send('/noiquy', MEMBER, { chat: shareChat });
+    expect(bot.reply()).toBe('Đọc kỹ trước khi chia sẻ.');
+});
+
+it('checks the owner role and targets the selected group for private message and member actions', async () => {
+    const bot = fixture();
+    await bot.send(`/ketnoinhom ${GROUP}`, ADMIN, { chat: ownerChat });
+    expect(bot.reply()).toContain('Em đã kết nối');
+    await bot.send('/datnoiquy Nội quy của nhóm thử.', ADMIN, { chat: ownerChat });
+    expect(bot.records.get(`group:management:${GROUP}:rules`)).toBe('Nội quy của nhóm thử.');
+    expect(bot.records.has(`group:management:${shareChat.id}:rules:ipa-free`)).toBe(false);
+    await bot.send('/xoa https://t.me/c/4419741802/15', ADMIN, { chat: ownerChat });
+    expect(bot.calls.some(call => call.method === 'deleteMessage')).toBe(false);
+    await bot.send('/xoa https://t.me/c/123/7/15', ADMIN, { chat: ownerChat });
+    expect(bot.calls).toContainEqual({ method: 'deleteMessage', payload: { chat_id: GROUP, message_id: 15 } });
+    await bot.send('/video', ADMIN, {
+        chat: ownerChat,
+        reply_to_message: {
+            ...bot.target(ADMIN),
+            chat: ownerChat,
+            document: { file_id: 'clip', file_unique_id: 'clip-id', file_name: 'clip.mp4', mime_type: 'video/mp4' },
+        },
+    });
+    expect(bot.calls).toContainEqual({
+        method: 'copyMessage',
+        payload: { chat_id: GROUP, from_chat_id: ADMIN, message_id: 500 },
+    });
+    await bot.send(`/ban ${MEMBER}`, ADMIN, { chat: ownerChat });
+    expect(bot.calls).toContainEqual({ method: 'banChatMember', payload: { chat_id: GROUP, user_id: MEMBER } });
+    bot.demoted.add(ADMIN);
+    await bot.send('/datchao Lời chào mới', ADMIN, { chat: ownerChat });
+    expect(bot.reply()).toContain('quyền admin');
+    expect(bot.records.has(`group:management:${GROUP}:welcome`)).toBe(false);
+});
 
 it('removes the owner’s command before sending a standalone reply in the same topic', async () => {
     const bot = fixture();

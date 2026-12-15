@@ -64,7 +64,8 @@ export async function logModeration(prefix: string, action: string, target: numb
     const actor = message.from?.id;
     if (actor) {
         const entry: ModerationEntry = { action, target, actor, date: message.date };
-        const key = `${prefix}log:${String(message.date).padStart(12, '0')}:${message.message_id}`;
+        const source = message.chat.type === 'private' ? `private:${message.chat.id}:` : '';
+        const key = `${prefix}log:${String(message.date).padStart(12, '0')}:${source}${message.message_id}`;
         await ENV.DATABASE.put(key, '1', { metadata: entry, expirationTtl: 7 * 24 * 60 * 60 }).catch(() => undefined);
     }
 }

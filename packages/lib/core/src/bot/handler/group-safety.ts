@@ -1,8 +1,10 @@
 import type * as Telegram from 'telegram-bot-api-types';
 import { createTelegramBotAPI, type TelegramBotAPI } from '@chatgpt-telegram-workers/telegram';
+import { isOwnerPrivateChat } from '../auth';
 import type { WorkerContext } from '../context';
 import type { PendingLink } from '../group-safety-store';
 import { chatMember, isAdministrator, logModeration, normalizeKeyword, telegramOK, userName } from './group-utilities';
+import { linkedGroup } from './linked-group';
 import { SHARE_DO_CHUA_ID } from './share-do-chua-rules';
 
 const MAX_STRIKES = 3;
@@ -229,12 +231,17 @@ export async function handleLinkReview(update: Telegram.Update, context: WorkerC
     const query = update.callback_query;
     const target = query?.message;
     const match = /^link-review:(view|approve|reject):([1-9]\d{0,14})$/.exec(query?.data ?? '');
-    if (!query || !target || target.chat.id !== SHARE_DO_CHUA_ID || !match) return null;
+    if (!query || !target || !match) return null;
+    const ownerPrivate = isOwnerPrivateChat(target.chat, query.from);
+    if (target.chat.id !== SHARE_DO_CHUA_ID && !ownerPrivate) return null;
     const api = context.api;
     const answer = (text: string) => api.answerCallbackQuery({ callback_query_id: query.id, text, show_alert: true });
     const store = context.groupSafetyStore;
-    const chatId = target.chat.id;
+    const chatId = SHARE_DO_CHUA_ID;
     const id = Number(match[2]);
+    if (ownerPrivate && (await linkedGroup()).id !== chatId) {
+        return answer('Anh kết nối lại với nhóm Share đồ chùa để duyệt link này nha.');
+    }
     if (!store || !isAdministrator((await chatMember(api, chatId, query.from.id))?.status)) {
         return answer('Chỉ admin nhóm mới xem và duyệt được link này.');
     }
@@ -263,18 +270,18 @@ export async function groupSafetyCommand(
     command: 'duyetlink' | 'tinlink' | 'bolink',
     args: string,
     message: Telegram.Message,
+    chatId: number,
     context: WorkerContext,
 ): Promise<Response> {
     const sender = context.senderForMessage(message);
     const store = context.groupSafetyStore;
-    const chatId = message.chat.id;
     if (chatId !== SHARE_DO_CHUA_ID || !store)
         return sender.sendPlainText('Tính năng duyệt link dùng trong nhóm Share đồ chùa.');
     if (command === 'duyetlink') {
         const posts = await store(chatId, 'list', {});
         if (!posts.length) return sender.sendPlainText('Hàng chờ đang trống rồi, ne~');
         return context.apiWithGroupReplyLifetime(REVIEW_CARD_MS).sendMessage({
-            chat_id: chatId,
+            chat_id: message.chat.id,
             message_thread_id: message.message_thread_id,
             text: `📋 Link đang chờ admin\n\n${posts.map(post => `#${post.id} · ${post.author} · ${post.domains.slice(0, 3).map(preview).join(', ')}`).join('\n')}`,
             reply_markup: { inline_keyboard: posts.map(post => reviewButtons(post.id, true)) },

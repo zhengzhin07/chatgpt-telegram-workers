@@ -7,6 +7,7 @@ import { loadI18n } from '@chatgpt-telegram-workers/i18n';
 import { executeRequest, formatInput } from '@chatgpt-telegram-workers/plugins';
 import { isGroupChat } from '../auth';
 import { GROUP_COMMAND_DESCRIPTIONS } from '../handler/group-management';
+import { GROUP_CONNECTION_COMMAND } from '../handler/linked-group';
 import { TOOLKIT_COMMANDS } from '../toolkit/menu';
 import { loadChatRoleWithContext } from './auth';
 import { applyConfigShortcut, isConfigShortcutValue, parseConfigShortcut } from './env-shortcut';
@@ -310,8 +311,10 @@ export function commandsBindScope(): Record<string, Telegram.SetMyCommandsParams
         add(privateCommands, 'ipa', 'Mở danh sách file IPA');
         add(privateCommands, 'timipa', 'Tìm file IPA theo tên hoặc phiên bản');
         add(scopeCommandMap.get('all_group_chats')!, 'noiquy', GROUP_COMMAND_DESCRIPTIONS.noiquy);
+        add(ownerCommands, GROUP_CONNECTION_COMMAND, 'Xem hoặc đổi nhóm đang quản trị');
         for (const [command, description] of Object.entries(GROUP_COMMAND_DESCRIPTIONS)) {
             add(scopeCommandMap.get('all_chat_administrators')!, command, description);
+            add(ownerCommands, command, description);
         }
         if (ENV.CONFIG.settings.allowAllUsers) {
             for (const scope of ['all_group_chats', 'all_chat_administrators'] as const) {

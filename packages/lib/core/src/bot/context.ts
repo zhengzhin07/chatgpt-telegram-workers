@@ -1,7 +1,7 @@
 import type * as Telegram from 'telegram-bot-api-types';
 import { ENV } from '@chatgpt-telegram-workers/config';
 import { createTelegramBotAPI, MessageSender, type TelegramBotAPI } from '@chatgpt-telegram-workers/telegram';
-import { isOwnerGroupMessage } from './auth';
+import { isOwnerGroupMessage, isOwnerPrivateChat } from './auth';
 import type { GroupMemberDirectory } from './group-member-directory';
 import type { GroupSafetyStore } from './group-safety-store';
 
@@ -121,7 +121,17 @@ export class WorkerContext {
         const context = new UpdateContext(update);
         const SHARE_CONTEXT = new ShareContext(token, context);
         if (context.chatType !== 'group' && context.chatType !== 'supergroup') {
-            return new WorkerContext(SHARE_CONTEXT);
+            const origin = update.message ?? update.callback_query?.message;
+            const actor = update.message?.from ?? update.callback_query?.from;
+            const owner = origin && isOwnerPrivateChat(origin.chat, actor);
+            return new WorkerContext(
+                SHARE_CONTEXT,
+                undefined,
+                undefined,
+                owner ? services?.groupMemberDirectory : undefined,
+                undefined,
+                owner ? services?.groupSafetyStore : undefined,
+            );
         }
         const apiDomain = ENV.CONFIG.settings.telegramApiDomain;
         const scheduleDeletion = services?.scheduleGroupReplyDeletion;

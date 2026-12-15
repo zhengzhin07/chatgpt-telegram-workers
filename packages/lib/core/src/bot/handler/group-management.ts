@@ -2,7 +2,7 @@ import type * as Telegram from 'telegram-bot-api-types';
 import type { WorkerContext } from '../context';
 import { ENV } from '@chatgpt-telegram-workers/config';
 import type { MessageSender, TelegramBotAPI } from '@chatgpt-telegram-workers/telegram';
-import { isGroupChat, isOwnerGroupMessage } from '../auth';
+import { isOwnerGroupMessage, isOwnerPrivateChat } from '../auth';
 import { groupMemberProfile, normalizeMemberName, type GroupMemberDirectory } from '../group-member-directory';
 import { groupSafetyCommand, inspectGroupMessage } from './group-safety';
 import {
@@ -15,9 +15,17 @@ import {
     type ModerationEntry,
 } from './group-utilities';
 import { SHARE_DO_CHUA_ID, SHARE_DO_CHUA_RULES } from './share-do-chua-rules';
+import {
+    connectGroup,
+    GROUP_CONNECTION_COMMAND,
+    groupMessageId,
+    linkedGroup,
+    managedGroup,
+    type ManagedGroup,
+} from './linked-group';
 
 export const GROUP_COMMAND_DESCRIPTIONS = {
-    xoa: 'Xóa tin nhắn được trả lời',
+    xoa: 'Xóa tin nhắn trong nhóm',
     settag: 'Gắn tag cho thành viên thường',
     video: 'Gửi lại video được trả lời vào nhóm',
     kiemtra: 'Xem vai trò, tag và số cảnh cáo của thành viên',
@@ -53,30 +61,45 @@ export const GROUP_MEMBER_HELP = [
     '📌 /noiquy — Xem nội quy. /getid — Xem ID Telegram.',
 ].join('\n');
 
-export const GROUP_MANAGEMENT_HELP = [
-    '/noiquy — Xem nội quy',
-    '',
-    'Dành cho quản trị viên',
-    'Để chọn thành viên, dùng tên đã nhận diện, @username, ID hoặc trả lời tin nhắn của họ.',
-    '/kiemtra — Xem vai trò, tag và cảnh cáo của thành viên.',
-    '/settag <tên tag> hoặc /xoatag — Đặt hoặc gỡ tag.',
-    '/xoa — Xóa tin nhắn. /video — Gửi lại video trong nhóm.',
-    '/kick — Mời thành viên ra khỏi nhóm, có thể tham gia lại.',
-    '/quanlynhom bat — Bật lọc và lời chào tự động',
-    '/datnoiquy <nội dung> — Đặt nội quy',
-    '/datchao <lời chào> — Có thể dùng {ten}, {nhom}. Gửi /datchao tat để tắt.',
-    '/tukhoa <từ khóa> | <câu trả lời> — Đặt câu trả lời tự động',
-    '/xoatukhoa <từ khóa> — Xóa câu trả lời tự động',
-    '/khoatu <từ khóa> và /mokoatu <từ khóa> — Quản lý từ bị chặn',
-    '/tucam — Xem từ đang bị chặn',
-    '/duyetlink — Xem link chờ duyệt. /tinlink và /bolink — Quản lý tên miền tin cậy.',
-    '/canhcao [lý do] — Trả lời tin nhắn của thành viên để cảnh cáo',
-    '/mute [số phút] và /unmute — Trả lời tin nhắn để hạn chế hoặc mở lại quyền nhắn',
-    '/ban Tuan · /ban @username · /ban 123456789 — Cấm thành viên.',
-    '/unban <ID> — Gỡ cấm. Lệnh có tham số dùng dạng /mute Tuan | 10 hoặc /settag Tuan | Review.',
-    '/nhatky — Xem thao tác quản trị trong 7 ngày gần nhất',
-    '/quanlynhom tat — Tắt lọc và lời chào tự động',
-].join('\n');
+function groupManagementHelp(remote: boolean): string {
+    return [
+        '/noiquy — Xem nội quy',
+        '',
+        'Dành cho quản trị viên',
+        remote
+            ? 'Chọn thành viên bằng tên đã nhận diện, @username hoặc ID.'
+            : 'Chọn thành viên bằng tên đã nhận diện, @username, ID hoặc trả lời tin nhắn của họ.',
+        '/kiemtra — Xem vai trò, tag và cảnh cáo của thành viên.',
+        remote
+            ? '/settag <thành viên> | <tag> và /xoatag <thành viên> — Đặt hoặc gỡ tag.'
+            : '/settag <tên tag> hoặc /xoatag — Đặt hoặc gỡ tag.',
+        ...(remote
+            ? [
+                  '/xoa <link hoặc ID tin nhắn> — Xóa tin nhắn trong nhóm.',
+                  '/video — Trả lời video đã gửi vào chat riêng để đăng vào nhóm.',
+              ]
+            : ['/xoa — Xóa tin nhắn. /video — Gửi lại video trong nhóm.']),
+        '/kick — Mời thành viên ra khỏi nhóm, có thể tham gia lại.',
+        '/quanlynhom bat — Bật lọc và lời chào tự động',
+        '/datnoiquy <nội dung> — Đặt nội quy',
+        '/datchao <lời chào> — Có thể dùng {ten}, {nhom}. Gửi /datchao tat để tắt.',
+        '/tukhoa <từ khóa> | <câu trả lời> — Đặt câu trả lời tự động',
+        '/xoatukhoa <từ khóa> — Xóa câu trả lời tự động',
+        '/khoatu <từ khóa> và /mokoatu <từ khóa> — Quản lý từ bị chặn',
+        '/tucam — Xem từ đang bị chặn',
+        '/duyetlink — Xem link chờ duyệt. /tinlink và /bolink — Quản lý tên miền tin cậy.',
+        remote
+            ? '/canhcao <thành viên> | [lý do] — Cảnh cáo thành viên.'
+            : '/canhcao [lý do] — Trả lời tin nhắn của thành viên để cảnh cáo.',
+        remote
+            ? '/mute <thành viên> | [phút] và /unmute <thành viên> — Hạn chế hoặc mở lại quyền nhắn.'
+            : '/mute [số phút] và /unmute — Trả lời tin nhắn để hạn chế hoặc mở lại quyền nhắn.',
+        '/ban Tuan · /ban @username · /ban 123456789 — Cấm thành viên.',
+        '/unban <ID> — Gỡ cấm. Lệnh có tham số dùng dạng /mute Tuan | 10 hoặc /settag Tuan | Review.',
+        '/nhatky — Xem thao tác quản trị trong 7 ngày gần nhất',
+        '/quanlynhom tat — Tắt lọc và lời chào tự động',
+    ].join('\n');
+}
 
 const RULES_SAMPLE =
     '📌 Nội quy tham khảo\n\n1. Tôn trọng thành viên.\n2. Ghi rõ tên, phiên bản và nguồn khi chia sẻ file.\n3. Tránh spam và quảng cáo khi chưa được phép.';
@@ -139,9 +162,9 @@ function memberMatches(user: Telegram.User, value: string, byUsername: boolean):
     return (byUsername ? [member.username] : [member.firstName, member.fullName, member.username]).includes(value);
 }
 
-function moderationTarget(action: string, input: string, message: Telegram.Message) {
+function moderationTarget(action: string, input: string, message: Telegram.Message, chatId: number) {
     const reply = message.reply_to_message;
-    const user = reply && !reply.sender_chat && reply.chat.id === message.chat.id ? reply.from : undefined;
+    const user = reply && !reply.sender_chat && reply.chat.id === chatId ? reply.from : undefined;
     const takesOptions = action === 'mute' || action === 'canhcao' || action === 'settag';
     if (user && (!input || takesOptions)) {
         return { id: user.id, user, args: input };
@@ -184,17 +207,19 @@ async function resolveModerationTarget(
     action: string,
     input: string,
     message: Telegram.Message,
+    chatId: number,
     api: TelegramBotAPI,
     directory?: GroupMemberDirectory,
 ) {
-    const target = moderationTarget(action, input, message);
-    const chatId = message.chat.id;
+    const target = moderationTarget(action, input, message, chatId);
     if (target.id && Number.isSafeInteger(target.id)) {
         const member = await chatMember(api, chatId, target.id);
         return { id: target.id, user: member?.user ?? target.user, member, args: target.args };
     }
     if (!target.alias) {
-        return { error: `Dùng /${action} <tên, @username hoặc ID>, hoặc trả lời tin nhắn của người đó rồi gửi lệnh.` };
+        return {
+            error: `Dùng /${action} <tên, @username hoặc ID>${message.chat.type === 'private' ? ' của thành viên trong nhóm đã kết nối.' : ', hoặc trả lời tin nhắn của người đó rồi gửi lệnh.'}`,
+        };
     }
     const { alias, byUsername = false } = target;
     const candidates = (await directory?.find(chatId, alias, byUsername)) ?? [];
@@ -224,7 +249,7 @@ async function resolveModerationTarget(
         error:
             candidates.length >= 9 || matches.length > 1
                 ? `Có nhiều thành viên trùng tên. Dùng /${action} @username hoặc ID để chọn đúng người.`
-                : `Chưa nhận diện được thành viên này trong nhóm. Dùng /${action} <ID> hoặc trả lời tin nhắn của họ.`,
+                : `Chưa nhận diện được thành viên này trong nhóm. Dùng /${action} <ID>${message.chat.type === 'private' ? '.' : ' hoặc trả lời tin nhắn của họ.'}`,
     };
 }
 
@@ -232,24 +257,35 @@ async function runMessageAction(
     command: 'xoa' | 'video',
     args: string,
     message: Telegram.Message,
+    group: ManagedGroup,
     sender: MessageSender,
     prefix: string,
 ): Promise<Response> {
-    const target = message.reply_to_message;
-    if (!target || target.chat.id !== message.chat.id) {
-        return sender.sendPlainText(
-            command === 'xoa'
-                ? 'Trả lời tin nhắn cần xóa rồi gửi /xoa.'
-                : 'Trả lời một video trong nhóm rồi gửi /video.',
-        );
-    }
+    const remote = message.chat.type === 'private';
+    const reply = message.reply_to_message;
+    const target = reply?.chat.id === message.chat.id ? reply : undefined;
     if (command === 'xoa') {
-        const result = await sender.api.deleteMessage({ chat_id: message.chat.id, message_id: target.message_id });
+        const id = remote ? groupMessageId(args, group) : target?.message_id;
+        if (!id) {
+            return sender.sendPlainText(
+                remote
+                    ? 'Dùng /xoa <link tin nhắn hoặc ID tin nhắn> của nhóm đang kết nối.'
+                    : 'Trả lời tin nhắn cần xóa rồi gửi /xoa.',
+            );
+        }
+        const result = await sender.api.deleteMessage({ chat_id: group.id, message_id: id });
         if (!(await telegramOK(result))) {
             return sender.sendPlainText('Telegram chưa xóa được tin nhắn. Hãy kiểm tra quyền Xóa tin nhắn của bot.');
         }
-        await logModeration(prefix, command, target.message_id, message);
-        return isOwnerGroupMessage(message) ? sender.sendPlainText('🧹 Em dọn tin nhắn đó rồi nha~') : result;
+        await logModeration(prefix, command, id, message);
+        return remote || isOwnerGroupMessage(message) ? sender.sendPlainText('🧹 Em dọn tin nhắn đó rồi nha~') : result;
+    }
+    if (!target) {
+        return sender.sendPlainText(
+            remote
+                ? 'Chuyển video vào chat riêng, rồi trả lời video bằng /video để gửi vào nhóm đang kết nối.'
+                : 'Trả lời một video trong nhóm rồi gửi /video.',
+        );
     }
     if (target.has_protected_content) {
         return sender.sendPlainText('Tin nhắn này có chế độ bảo vệ nội dung.');
@@ -263,14 +299,16 @@ async function runMessageAction(
         );
     }
     const result = await sender.api.copyMessage({
-        chat_id: message.chat.id,
+        chat_id: group.id,
         from_chat_id: message.chat.id,
         message_id: target.message_id,
         message_thread_id: message.message_thread_id,
         ...(args ? { caption: args } : {}),
     });
     return (await telegramOK(result))
-        ? result
+        ? remote
+            ? sender.sendPlainText(`📹 Em đã gửi video vào ${group.title}, yo~`)
+            : result
         : sender.sendPlainText('Telegram chưa gửi lại được video. Hãy kiểm tra quyền gửi media của bot.');
 }
 
@@ -278,13 +316,14 @@ async function moderate(
     action: string,
     input: string,
     message: Telegram.Message,
+    group: ManagedGroup,
     api: TelegramBotAPI,
     sender: MessageSender,
     prefix: string,
     botId: number,
     directory?: GroupMemberDirectory,
 ): Promise<Response> {
-    const resolved = await resolveModerationTarget(action, input, message, api, directory);
+    const resolved = await resolveModerationTarget(action, input, message, group.id, api, directory);
     if ('error' in resolved && resolved.error) {
         return sender.sendPlainText(resolved.error);
     }
@@ -292,7 +331,7 @@ async function moderate(
     if (!targetId || (action !== 'kiemtra' && (targetId === botId || targetId === message.from?.id))) {
         return sender.sendPlainText('Hãy chọn một thành viên khác trong nhóm.');
     }
-    const chatId = message.chat.id;
+    const chatId = group.id;
     const params = { chat_id: chatId, user_id: targetId };
     const status = member?.status;
     if (!status) {
@@ -318,7 +357,8 @@ async function moderate(
         return sender.sendPlainText('Lệnh này chỉ áp dụng cho thành viên thường.');
     }
     if (action === 'canhcao') {
-        const key = `${warningPrefix}${message.message_id}`;
+        const source = message.chat.type === 'private' ? `private:${message.chat.id}:` : '';
+        const key = `${warningPrefix}${source}${message.message_id}`;
         await ENV.DATABASE.put(key, '1');
         const history = await matchingKeys(warningPrefix);
         const count = new Set([...history.map(entry => entry.name), key]).size;
@@ -348,7 +388,7 @@ async function moderate(
         response = await api.setChatMemberTag({ ...params, tag });
         confirmation = tag ? `🏷️ Em gắn tag “${tag}” cho ${name} rồi, yatta!` : `🏷️ Em gỡ tag của ${name} rồi, yo~`;
     } else if (action === 'kick') {
-        if (message.chat.type !== 'supergroup') {
+        if (group.type !== 'supergroup') {
             return sender.sendPlainText('Telegram chỉ hỗ trợ /kick theo cách này trong supergroup.');
         }
         if (status !== 'member' && status !== 'restricted') {
@@ -366,7 +406,7 @@ async function moderate(
         response = await api.unbanChatMember({ ...params, only_if_banned: true });
         confirmation = `🔓 Cạch, em mở cửa rồi. ${name} vào nhóm lại được, yo~`;
     } else {
-        if (message.chat.type !== 'supergroup') {
+        if (group.type !== 'supergroup') {
             return sender.sendPlainText('Telegram chỉ hỗ trợ mute thành viên trong supergroup.');
         }
         const mute = action === 'mute';
@@ -399,11 +439,25 @@ async function moderate(
 
 export async function handleGroupManagement(update: Telegram.Update, context: WorkerContext): Promise<Response | null> {
     const message = update.message ?? update.edited_message;
-    if (!message || !isGroupChat(message.chat.type) || !ENV.DATABASE?.list) {
+    if (!message || !ENV.DATABASE?.list) {
+        return null;
+    }
+    const text = (message.text || message.caption || '').trim();
+    const match = /^\/([a-z]+)(?:@([a-z0-9_]+))?(?:\s+([\s\S]+))?$/i.exec(text);
+    const command = match?.[1]?.toLowerCase() || '';
+    const args = match?.[3]?.trim() || '';
+    const localGroup = managedGroup(message.chat);
+    const remote = !localGroup;
+    if (
+        remote &&
+        (!update.message ||
+            !isOwnerPrivateChat(message.chat, message.from) ||
+            (command !== GROUP_CONNECTION_COMMAND && !Object.hasOwn(GROUP_COMMAND_DESCRIPTIONS, command)))
+    ) {
         return null;
     }
     const directory = context.groupMemberDirectory;
-    if (directory) {
+    if (localGroup && directory) {
         const reply = message.reply_to_message;
         const users = [
             message.sender_chat ? undefined : message.from,
@@ -416,24 +470,34 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
                 .catch(() => undefined);
         }
     }
-    const text = (message.text || message.caption || '').trim();
-    const match = /^\/([a-z]+)(?:@([a-z0-9_]+))?(?:\s+([\s\S]+))?$/i.exec(text);
-    const command = match?.[1]?.toLowerCase() || '';
-    const args = match?.[3]?.trim() || '';
     if (!message.new_chat_members?.length && !text && !message.photo && !message.caption) {
         return null;
     }
-    const prefix = `group:management:${message.chat.id}:`;
-    const showRulesOnJoin = message.chat.id === SHARE_DO_CHUA_ID;
-    const rulesKey = `${prefix}${showRulesOnJoin ? 'rules:ipa-free' : 'rules'}`;
-    const welcomeKey = `${prefix}${showRulesOnJoin ? 'welcome:anime' : 'welcome'}`;
     const sender = context.senderForMessage(message);
     const api = sender.api;
     try {
+        if (remote && match?.[2]) {
+            const { result } = await api.getMeWithReturns();
+            if (result?.username?.toLowerCase() !== match[2].toLowerCase()) return null;
+        }
+        if (remote && command === GROUP_CONNECTION_COMMAND) {
+            return await connectGroup(args, message, context);
+        }
+        const group = localGroup ?? (await linkedGroup());
+        const remoteRole = remote && message.from ? await chatMember(api, group.id, message.from.id) : undefined;
+        if (remote && !isAdministrator(remoteRole?.status)) {
+            return sender.sendPlainText(
+                `Em chưa xác nhận được quyền admin của anh trong ${group.title}. Dùng /ketnoinhom để xem nhóm đang chọn.`,
+            );
+        }
+        const prefix = `group:management:${group.id}:`;
+        const showRulesOnJoin = group.id === SHARE_DO_CHUA_ID;
+        const rulesKey = `${prefix}${showRulesOnJoin ? 'rules:ipa-free' : 'rules'}`;
+        const welcomeKey = `${prefix}${showRulesOnJoin ? 'welcome:anime' : 'welcome'}`;
         const setting = await ENV.DATABASE.get(`${prefix}enabled`);
         const enabled = setting === '1';
         const safetyEnabled = showRulesOnJoin && setting !== '0' && !!context.groupSafetyStore;
-        if (safetyEnabled && text) {
+        if (!remote && safetyEnabled && text) {
             const blockedPrefix = `${prefix}blocked:`;
             const blockedWords = (await keywordKeys(blockedPrefix)).map(key => key.slice(blockedPrefix.length));
             const moderated = await inspectGroupMessage(message, context, blockedWords, prefix);
@@ -442,7 +506,7 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
         if (update.edited_message || (text.startsWith('/') && !Object.hasOwn(GROUP_COMMAND_DESCRIPTIONS, command))) {
             return null;
         }
-        if (match?.[2]) {
+        if (!remote && match?.[2]) {
             const bot = await api.getMeWithReturns();
             if (bot.result?.username?.toLowerCase() !== match[2].toLowerCase()) {
                 return null;
@@ -521,15 +585,22 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
             );
         }
         if (command === 'quanlynhom' && !args) {
+            const remoteHelp = remote
+                ? [
+                      `🛡 Đang quản trị ${group.title} · ${group.id}`,
+                      '/ketnoinhom <ID nhóm> — Đổi nhóm đang quản trị.',
+                      '',
+                  ].join('\n')
+                : '';
             return sender.sendPlainText(
-                `${GROUP_MANAGEMENT_HELP}\n\nLọc tự động đang ${enabled || safetyEnabled ? 'bật' : 'tắt'}. Lời chào tự động đang ${welcomeEnabled ? 'bật' : 'tắt'}.`,
+                `${remoteHelp}${groupManagementHelp(remote)}\n\nLọc tự động đang ${enabled || safetyEnabled ? 'bật' : 'tắt'}. Trả lời theo từ khóa đang ${enabled ? 'bật' : 'tắt'}. Lời chào tự động đang ${welcomeEnabled ? 'bật' : 'tắt'}.`,
             );
         }
         const caller = message.from;
         if (!caller || caller.is_bot || message.sender_chat) {
             return sender.sendPlainText('Lệnh này dành cho quản trị viên gửi bằng tài khoản cá nhân.');
         }
-        const role = await chatMember(api, message.chat.id, caller.id);
+        const role = remoteRole ?? (await chatMember(api, group.id, caller.id));
         if (!isAdministrator(role?.status)) {
             return sender.sendPlainText('Lệnh này dành cho quản trị viên.');
         }
@@ -550,10 +621,10 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
             case 'duyetlink':
             case 'tinlink':
             case 'bolink':
-                return await groupSafetyCommand(command, args, message, context);
+                return await groupSafetyCommand(command, args, message, group.id, context);
             case 'xoa':
             case 'video':
-                return await runMessageAction(command, args, message, sender, prefix);
+                return await runMessageAction(command, args, message, group, sender, prefix);
             case 'nhatky': {
                 const entries = (await matchingKeys(`${prefix}log:`))
                     .map(entry => entry.metadata as ModerationEntry | undefined)
@@ -623,7 +694,7 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
                 if (args === 'bat') {
                     await ENV.DATABASE.put(`${prefix}enabled`, '1');
                     return sender.sendPlainText(
-                        `Đã bật quản lý nhóm, gồm lọc và lời chào tự động.\n\n${GROUP_MANAGEMENT_HELP}`,
+                        `Đã bật quản lý nhóm, gồm lọc và lời chào tự động.\n\n${groupManagementHelp(remote)}`,
                     );
                 }
                 if (args === 'tat') {
@@ -673,6 +744,7 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
                     command,
                     args,
                     message,
+                    group,
                     api,
                     sender,
                     prefix,

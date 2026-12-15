@@ -245,6 +245,10 @@ it('publishes IPA and moderation commands in the Telegram menus where they can b
     expect(menus.all_group_chats.commands.map(item => item.command)).not.toContain('ban');
     expect(menus.all_private_chats.commands.map(item => item.command)).not.toContain('appvn');
     const moderatorCommands = menus.all_chat_administrators.commands.map(item => item.command);
+    expect(menus.owner.commands.map(item => item.command)).toEqual(
+        expect.arrayContaining([...moderatorCommands, 'ketnoinhom']),
+    );
+    expect(menus.all_private_chats.commands.map(item => item.command)).not.toContain('tukhoa');
     expect(moderatorCommands).toEqual(
         expect.arrayContaining([
             'noiquy',
@@ -289,6 +293,7 @@ it('keeps owner help focused on IPA, data and administration', async () => {
         'settings.startMessage',
         'settings.systemInitMessage',
         '/quanlynhom',
+        '/ketnoinhom',
     ]) {
         expect(help).toContain(label);
     }

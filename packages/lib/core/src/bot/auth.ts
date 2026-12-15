@@ -33,3 +33,7 @@ export function isOwnerGroupMessage(message?: Telegram.Message): message is Tele
         String(message.from.id) === ENV.ADMIN_ID
     );
 }
+
+export function isOwnerPrivateChat(chat: Telegram.Chat, user?: Telegram.User): boolean {
+    return chat.type === 'private' && !!user && !user.is_bot && chat.id === user.id && String(user.id) === ENV.ADMIN_ID;
+}

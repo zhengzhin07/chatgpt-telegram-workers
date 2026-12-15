@@ -5,7 +5,7 @@ import type { CommandHandler } from './types';
 import { loadChatLLM, loadImageGen } from '@chatgpt-telegram-workers/agent';
 import { ENV } from '@chatgpt-telegram-workers/config';
 import { createTelegramBotAPI } from '@chatgpt-telegram-workers/telegram';
-import { isGroupChat, TELEGRAM_AUTH_CHECKER } from '../auth';
+import { isGroupChat, isOwnerPrivateChat, TELEGRAM_AUTH_CHECKER } from '../auth';
 import { chatWithMessage } from '../chat';
 import { agentSummary, currentProvider, providerKeyboard, providerPage } from '../handler/handlers';
 import { toolkitPage } from '../toolkit/menu';
@@ -68,7 +68,7 @@ export class HelpCommandHandler implements CommandHandler {
     handle = async (message: Telegram.Message, subcommand: string, context: WorkerContext): Promise<Response> => {
         const sender = context.senderForMessage(message);
         const isPrivate = message.chat.type === 'private';
-        const isOwner = isPrivate && String(message.from?.id) === ENV.ADMIN_ID;
+        const isOwner = isOwnerPrivateChat(message.chat, message.from);
         const page = toolkitPage(!isPrivate);
         let helpMsg = `${page.text}\n`;
         for (const cmd of ENV.CONFIG.customCommands) {
@@ -82,7 +82,17 @@ export class HelpCommandHandler implements CommandHandler {
             }
         }
         if (isOwner && ENV.DATABASE?.list) {
-            helpMsg += '\nĐể thêm file IPA, gửi hoặc chuyển tiếp tệp .ipa vào chat riêng này.';
+            helpMsg += [
+                '',
+                'Quản trị nhóm từ chat riêng',
+                '/ketnoinhom — Xem nhóm đang kết nối hoặc đổi nhóm',
+                '/quanlynhom — Xem các lệnh quản trị',
+                '/tukhoa <từ khóa> | <câu trả lời> — Thêm câu trả lời tự động',
+                '/khoatu <từ hoặc cụm từ> — Thêm từ cấm',
+                '/duyetlink — Mở hàng chờ duyệt link',
+                '',
+                'Để thêm file IPA, gửi hoặc chuyển tiếp tệp .ipa vào chat riêng này.',
+            ].join('\n');
         }
         if (isOwner) {
             helpMsg += [
