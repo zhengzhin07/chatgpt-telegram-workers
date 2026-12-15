@@ -8,6 +8,7 @@ const privacy = [
     '🔒 Dữ liệu khi dùng bot',
     'Bot nhận tin nhắn và thông tin cuộc chat từ Telegram để xử lý lệnh.',
     'Trong nhóm, bot ghi nhớ tên và ID của thành viên đã thấy để quản trị viên có thể chọn đúng người khi dùng lệnh.',
+    'Ở nhóm Share đồ chùa, bot lưu số lần vi phạm từ cấm. Link đang chờ admin duyệt có hạn 48 giờ.',
     'Khi nhắn với AI trong chat riêng, nội dung hội thoại được chuyển đến mô hình đã cấu hình. Dùng /new để xóa lịch sử bot lưu cho chat hiện tại.',
     'Kho IPA lưu tên tệp và mã tệp Telegram. Nhóm có thể lưu từ cấm, nội quy và số lần cảnh cáo. Nhật ký quản trị hết hạn sau 7 ngày.',
 ].join('\n\n');

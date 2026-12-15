@@ -3,6 +3,7 @@ import { ENV } from '@chatgpt-telegram-workers/config';
 import { createTelegramBotAPI, MessageSender, type TelegramBotAPI } from '@chatgpt-telegram-workers/telegram';
 import { isOwnerGroupMessage } from './auth';
 import type { GroupMemberDirectory } from './group-member-directory';
+import type { GroupSafetyStore } from './group-safety-store';
 
 export type WaitUntil = (task: Promise<unknown>) => void;
 export interface GroupReplyDeletion {
@@ -15,6 +16,7 @@ export type ScheduleGroupReplyDeletion = (deletion: GroupReplyDeletion) => Promi
 export interface BotUpdateServices {
     scheduleGroupReplyDeletion?: ScheduleGroupReplyDeletion;
     groupMemberDirectory?: GroupMemberDirectory;
+    groupSafetyStore?: GroupSafetyStore;
 }
 const GROUP_MESSAGE_LIFETIME_MS = 15_000;
 const OWNER_COMMAND = /^\/[a-z0-9_]{1,32}(?:@([a-z0-9_]{1,32}))?(?=\s|$)/i;
@@ -104,6 +106,7 @@ export class WorkerContext {
         private readonly createGroupReplyApi?: (delay: number) => TelegramBotAPI,
         readonly groupMemberDirectory?: GroupMemberDirectory,
         private readonly deleteOwnerInput?: () => Promise<boolean>,
+        readonly groupSafetyStore?: GroupSafetyStore,
     ) {
         this.SHARE_CONTEXT = SHARE_CONTEXT;
         this.api = api;
@@ -194,6 +197,7 @@ export class WorkerContext {
             createApi,
             services?.groupMemberDirectory,
             deleteOwnerInput,
+            services?.groupSafetyStore,
         );
     }
 
@@ -228,13 +232,14 @@ class UpdateContext {
     messageThreadID?: number;
 
     constructor(update: Telegram.Update) {
-        if (update.message) {
-            this.fromUserID = update.message.from?.id;
-            this.chatID = update.message.chat.id;
-            this.chatType = update.message.chat.type;
-            this.isForum = update.message.chat.is_forum;
-            this.isTopicMessage = update.message.is_topic_message;
-            this.messageThreadID = update.message.message_thread_id;
+        const message = update.message ?? update.edited_message;
+        if (message) {
+            this.fromUserID = message.from?.id;
+            this.chatID = message.chat.id;
+            this.chatType = message.chat.type;
+            this.isForum = message.chat.is_forum;
+            this.isTopicMessage = message.is_topic_message;
+            this.messageThreadID = message.message_thread_id;
         } else if (update.callback_query) {
             this.fromUserID = update.callback_query.from.id;
             this.chatID = update.callback_query.message?.chat.id;

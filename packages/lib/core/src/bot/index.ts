@@ -4,6 +4,7 @@ export * from './chat';
 export * from './command';
 export * from './context';
 export type { GroupMemberDirectory, GroupMemberProfile } from './group-member-directory';
+export type { GroupSafetyActions, PendingLink } from './group-safety-store';
 export { handleUpdate } from './handler';
 export type { MessageHandler, UpdateHandler } from './handler/types';
 // 透出传输框架中对宿主管用的符号(telegram 包本身零 workspace 依赖)

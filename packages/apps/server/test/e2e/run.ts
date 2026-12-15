@@ -173,10 +173,11 @@ async function run(): Promise<void> {
             s.expectEq('bind outcome ok', bind?.outcome, 'ok');
             s.expectEq('webhook url registered', telegram.webhook, webhook);
             s.expectEq('secret_token forwarded', telegram.webhookSecret, SECRET_TOKEN);
-            s.expectEq('button updates explicitly subscribed', telegram.lastCall('setWebhook')?.body?.allowed_updates, [
-                'message',
-                'callback_query',
-            ]);
+            s.expectEq(
+                'button and edit updates explicitly subscribed',
+                telegram.lastCall('setWebhook')?.body?.allowed_updates,
+                ['message', 'callback_query', 'edited_message'],
+            );
             s.expect('commands registered', telegram.callsFor('setMyCommands').length >= 3);
             s.expect('menu button set', telegram.callsFor('setChatMenuButton').length === 1);
 
@@ -221,7 +222,11 @@ async function run(): Promise<void> {
                 'the owner sees configuration commands in their private menu',
                 ownerMenu?.commands.some((item: { command: string }) => item.command === 'setenv'),
             );
-            s.expectEq('owner start restores button updates', repaired?.allowed_updates, ['message', 'callback_query']);
+            s.expectEq('owner start restores button and edit updates', repaired?.allowed_updates, [
+                'message',
+                'callback_query',
+                'edited_message',
+            ]);
             s.expectEq('repair retains the registered URL', repaired?.url, webhook);
             s.expectEq('repair retains webhook authentication', repaired?.secret_token, SECRET_TOKEN);
             s.expectEq('repair keeps queued updates', repaired?.drop_pending_updates, undefined);

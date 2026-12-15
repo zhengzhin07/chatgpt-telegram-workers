@@ -17,11 +17,11 @@ const app = createApp({
 let menuSyncActive = false;
 let nextMenuCheck = 0;
 
-async function syncMenuOnStatusPage(env: unknown): Promise<void> {
+async function syncMenuOnStatusPage(env: unknown, host: string): Promise<void> {
     menuSyncActive = true;
     try {
         await enablePublicAccessOnce();
-        await app.syncCommandMenus(env);
+        await app.syncCommandMenus(env, host);
     } catch {
         console.warn('Could not synchronize Telegram command menus');
     } finally {
@@ -41,7 +41,7 @@ export default {
             !menuSyncActive &&
             Date.now() >= nextMenuCheck
         ) {
-            ctx.waitUntil(syncMenuOnStatusPage(env));
+            ctx.waitUntil(syncMenuOnStatusPage(env, new URL(request.url).host));
         }
         return response;
     },

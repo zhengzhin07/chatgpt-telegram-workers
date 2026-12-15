@@ -4,6 +4,16 @@ import { ENV } from '@chatgpt-telegram-workers/config';
 import type { MessageSender, TelegramBotAPI } from '@chatgpt-telegram-workers/telegram';
 import { isGroupChat, isOwnerGroupMessage } from '../auth';
 import { groupMemberProfile, normalizeMemberName, type GroupMemberDirectory } from '../group-member-directory';
+import { groupSafetyCommand, inspectGroupMessage } from './group-safety';
+import {
+    chatMember,
+    isAdministrator,
+    logModeration,
+    normalizeKeyword,
+    telegramOK,
+    userName,
+    type ModerationEntry,
+} from './group-utilities';
 import { SHARE_DO_CHUA_ID, SHARE_DO_CHUA_RULES } from './share-do-chua-rules';
 
 export const GROUP_COMMAND_DESCRIPTIONS = {
@@ -28,6 +38,9 @@ export const GROUP_COMMAND_DESCRIPTIONS = {
     mokoatu: 'Gỡ từ khóa bị chặn',
     tucam: 'Xem các từ khóa đang bị chặn',
     xoatag: 'Gỡ tag của thành viên thường',
+    duyetlink: 'Xem hàng chờ duyệt link',
+    tinlink: 'Xem hoặc thêm tên miền tin cậy',
+    bolink: 'Gỡ tên miền khỏi danh sách tin cậy',
 };
 const restrictionCommands = new Set(['ban', 'unban', 'mute', 'unmute', 'kick']);
 const tagCommands = new Set(['settag', 'xoatag']);
@@ -56,6 +69,7 @@ export const GROUP_MANAGEMENT_HELP = [
     '/xoatukhoa <từ khóa> — Xóa câu trả lời tự động',
     '/khoatu <từ khóa> và /mokoatu <từ khóa> — Quản lý từ bị chặn',
     '/tucam — Xem từ đang bị chặn',
+    '/duyetlink — Xem link chờ duyệt. /tinlink và /bolink — Quản lý tên miền tin cậy.',
     '/canhcao [lý do] — Trả lời tin nhắn của thành viên để cảnh cáo',
     '/mute [số phút] và /unmute — Trả lời tin nhắn để hạn chế hoặc mở lại quyền nhắn',
     '/ban Tuan · /ban @username · /ban 123456789 — Cấm thành viên.',
@@ -92,14 +106,6 @@ const memberPermissions: Telegram.ChatPermissions = {
     can_manage_topics: true,
 };
 
-function normalizeKeyword(text: string): string {
-    return text
-        .normalize('NFC')
-        .toLocaleLowerCase('vi')
-        .replace(/[^\p{L}\p{M}\p{N}_]+/gu, ' ')
-        .trim();
-}
-
 async function matchingKeys(prefix: string): Promise<{ name: string; metadata?: unknown }[]> {
     const database = ENV.DATABASE;
     const keys: { name: string; metadata?: unknown }[] = [];
@@ -126,45 +132,6 @@ async function keywordKeys(prefix: string): Promise<string[]> {
     }
     keywordCache.set(prefix, { expiresAt: Date.now() + 120_000, keys });
     return keys;
-}
-
-interface GroupMember {
-    status?: string;
-    user?: Telegram.User;
-    is_member?: boolean;
-    tag?: string;
-    can_restrict_members?: boolean;
-    can_delete_messages?: boolean;
-    can_pin_messages?: boolean;
-    can_manage_tags?: boolean;
-}
-
-async function chatMember(api: TelegramBotAPI, chatId: number, userId: number): Promise<GroupMember | undefined> {
-    const response = await api.getChatMember({ chat_id: chatId, user_id: userId });
-    if (!response.ok) {
-        return undefined;
-    }
-    const data = (await response.json()) as { ok?: boolean; result?: GroupMember };
-    return data.ok ? data.result : undefined;
-}
-
-async function telegramOK(response: Response): Promise<boolean> {
-    if (!response.ok) {
-        return false;
-    }
-    const data = (await response
-        .clone()
-        .json()
-        .catch(() => null)) as { ok?: boolean } | null;
-    return data?.ok === true;
-}
-
-function isAdministrator(status: string | undefined): boolean {
-    return status === 'administrator' || status === 'creator';
-}
-
-function userName(user: Telegram.User): string {
-    return [user.first_name, user.last_name].filter(Boolean).join(' ');
 }
 
 function memberMatches(user: Telegram.User, value: string, byUsername: boolean): boolean {
@@ -259,22 +226,6 @@ async function resolveModerationTarget(
                 ? `Có nhiều thành viên trùng tên. Dùng /${action} @username hoặc ID để chọn đúng người.`
                 : `Chưa nhận diện được thành viên này trong nhóm. Dùng /${action} <ID> hoặc trả lời tin nhắn của họ.`,
     };
-}
-
-interface ModerationEntry {
-    action: string;
-    actor: number;
-    target: number;
-    date: number;
-}
-
-async function logModeration(prefix: string, action: string, target: number, message: Telegram.Message) {
-    const actor = message.from?.id;
-    if (actor) {
-        const entry: ModerationEntry = { action, target, actor, date: message.date };
-        const key = `${prefix}log:${String(message.date).padStart(12, '0')}:${message.message_id}`;
-        await ENV.DATABASE.put(key, '1', { metadata: entry, expirationTtl: 7 * 24 * 60 * 60 }).catch(() => undefined);
-    }
 }
 
 async function runMessageAction(
@@ -447,7 +398,7 @@ async function moderate(
 }
 
 export async function handleGroupManagement(update: Telegram.Update, context: WorkerContext): Promise<Response | null> {
-    const message = update.message;
+    const message = update.message ?? update.edited_message;
     if (!message || !isGroupChat(message.chat.type) || !ENV.DATABASE?.list) {
         return null;
     }
@@ -469,9 +420,6 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
     const match = /^\/([a-z]+)(?:@([a-z0-9_]+))?(?:\s+([\s\S]+))?$/i.exec(text);
     const command = match?.[1]?.toLowerCase() || '';
     const args = match?.[3]?.trim() || '';
-    if (text.startsWith('/') && !Object.hasOwn(GROUP_COMMAND_DESCRIPTIONS, command)) {
-        return null;
-    }
     if (!message.new_chat_members?.length && !text && !message.photo && !message.caption) {
         return null;
     }
@@ -482,14 +430,24 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
     const sender = context.senderForMessage(message);
     const api = sender.api;
     try {
+        const setting = await ENV.DATABASE.get(`${prefix}enabled`);
+        const enabled = setting === '1';
+        const safetyEnabled = showRulesOnJoin && setting !== '0' && !!context.groupSafetyStore;
+        if (safetyEnabled && text) {
+            const blockedPrefix = `${prefix}blocked:`;
+            const blockedWords = (await keywordKeys(blockedPrefix)).map(key => key.slice(blockedPrefix.length));
+            const moderated = await inspectGroupMessage(message, context, blockedWords, prefix);
+            if (moderated) return moderated;
+        }
+        if (update.edited_message || (text.startsWith('/') && !Object.hasOwn(GROUP_COMMAND_DESCRIPTIONS, command))) {
+            return null;
+        }
         if (match?.[2]) {
             const bot = await api.getMeWithReturns();
             if (bot.result?.username?.toLowerCase() !== match[2].toLowerCase()) {
                 return null;
             }
         }
-        const setting = await ENV.DATABASE.get(`${prefix}enabled`);
-        const enabled = setting === '1';
         const welcomeEnabled = enabled || (showRulesOnJoin && setting !== '0');
         if (message.new_chat_members?.length) {
             const names = message.new_chat_members.filter(user => !user.is_bot).map(userName);
@@ -528,7 +486,7 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
                 const blockedPrefix = `${prefix}blocked:`;
                 const keywordPrefix = `${prefix}keyword:`;
                 const [blockedWords, replyWords] = await Promise.all([
-                    keywordKeys(blockedPrefix),
+                    safetyEnabled ? [] : keywordKeys(blockedPrefix),
                     keywordKeys(keywordPrefix),
                 ]);
                 const blocked = blockedWords.find(key => normal.includes(` ${key.slice(blockedPrefix.length)} `));
@@ -564,7 +522,7 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
         }
         if (command === 'quanlynhom' && !args) {
             return sender.sendPlainText(
-                `${GROUP_MANAGEMENT_HELP}\n\nLọc tự động đang ${enabled ? 'bật' : 'tắt'}. Lời chào tự động đang ${welcomeEnabled ? 'bật' : 'tắt'}.`,
+                `${GROUP_MANAGEMENT_HELP}\n\nLọc tự động đang ${enabled || safetyEnabled ? 'bật' : 'tắt'}. Lời chào tự động đang ${welcomeEnabled ? 'bật' : 'tắt'}.`,
             );
         }
         const caller = message.from;
@@ -589,6 +547,10 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
             return sender.sendPlainText('Lệnh này cần quyền Quản lý tag thành viên.');
         }
         switch (command) {
+            case 'duyetlink':
+            case 'tinlink':
+            case 'bolink':
+                return await groupSafetyCommand(command, args, message, context);
             case 'xoa':
             case 'video':
                 return await runMessageAction(command, args, message, sender, prefix);
@@ -605,6 +567,7 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
                     ban: 'Cấm khỏi nhóm',
                     unban: 'Gỡ cấm',
                     loc_tu: 'Lọc từ khóa',
+                    tu_cam_ban: 'Ban vì vượt lượt vi phạm từ cấm',
                     xoa: 'Xóa tin nhắn',
                     settag: 'Gắn tag',
                     xoatag: 'Gỡ tag',
@@ -612,7 +575,7 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
                 };
                 const lines = entries.map(
                     entry =>
-                        `${new Date(entry.date * 1000).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })} · ${labels[entry.action] ?? entry.action} · ${entry.action === 'xoa' ? 'Tin nhắn' : 'ID'} ${entry.target}${entry.action === 'loc_tu' ? '' : ` · bởi ${entry.actor}`}`,
+                        `${new Date(entry.date * 1000).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })} · ${labels[entry.action] ?? entry.action} · ${entry.action === 'xoa' ? 'Tin nhắn' : 'ID'} ${entry.target}${entry.action === 'loc_tu' || entry.action === 'tu_cam_ban' ? '' : ` · bởi ${entry.actor}`}`,
                 );
                 return sender.sendPlainText(
                     lines.length
@@ -623,6 +586,14 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
             case 'tucam': {
                 const block = `${prefix}blocked:`;
                 const words = (await keywordKeys(block)).map(key => key.slice(block.length)).slice(0, 30);
+                if (safetyEnabled) {
+                    const custom = words.length
+                        ? `Từ riêng của nhóm\n• ${words.join('\n• ')}`
+                        : 'Dùng /khoatu để thêm từ riêng của nhóm.';
+                    return sender.sendPlainText(
+                        `🛡 Bộ lọc chửi thề và xúc phạm đang bật. Lần vi phạm thứ 4 sẽ bị ban.\n\n${custom}`,
+                    );
+                }
                 return sender.sendPlainText(
                     words.length
                         ? `Từ đang bị chặn\n• ${words.join('\n• ')}`

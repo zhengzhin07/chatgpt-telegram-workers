@@ -3,7 +3,9 @@ import {
     type BotUpdateServices,
     type GroupMemberProfile,
     type GroupReplyDeletion,
+    type GroupSafetyActions,
 } from '@chatgpt-telegram-workers/core';
+import { createGroupSafetyTables, handleGroupSafetyStorage, type GroupSQL } from './group-safety-store';
 
 interface ObjectNamespace {
     getByName(name: string): { fetch(request: string, init: RequestInit): Promise<Response> };
@@ -44,6 +46,12 @@ export function botGroupServices(env: unknown): BotUpdateServices {
                 return (await response.json()) as number[];
             },
         },
+        groupSafetyStore:
+            directory &&
+            (async (chatId, action, input) => {
+                const response = await call(directory, String(chatId), 'moderation', { action, input });
+                return (await response.json()) as GroupSafetyActions[typeof action]['result'];
+            }),
     };
 }
 
@@ -100,7 +108,7 @@ export class GroupReplyExpiry {
 
 interface DirectoryState {
     storage: {
-        sql: { exec<T = Record<string, unknown>>(query: string, ...params: (number | string)[]): { toArray(): T[] } };
+        sql: GroupSQL;
     };
 }
 
@@ -113,11 +121,16 @@ export class GroupMemberDirectory {
         CREATE INDEX IF NOT EXISTS member_first_name ON observed_members(first_name);
         CREATE INDEX IF NOT EXISTS member_full_name ON observed_members(full_name);
         CREATE INDEX IF NOT EXISTS member_username ON observed_members(username);`);
+        createGroupSafetyTables(this.state.storage.sql);
     }
 
     async fetch(request: Request): Promise<Response> {
         const sql = this.state.storage.sql;
-        if (new URL(request.url).pathname === '/remember') {
+        const path = new URL(request.url).pathname;
+        if (path === '/moderation') {
+            return handleGroupSafetyStorage(request, sql);
+        }
+        if (path === '/remember') {
             const { profiles, seenAt } = (await request.json()) as { profiles: GroupMemberProfile[]; seenAt: number };
             for (const member of profiles) {
                 sql.exec(

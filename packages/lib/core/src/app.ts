@@ -16,7 +16,7 @@ export const RPC_PATH = '/rpc';
 
 /** 返回单页 HTML 的路径;具体渲染由前端按 pathname 路由。 */
 const PAGE_PATHS = new Set(['/', '/help', '/init', '/admin', '/interpolate']);
-const BOT_UPDATE_TYPES = ['message', 'callback_query'];
+const BOT_UPDATE_TYPES = ['message', 'callback_query', 'edited_message'];
 
 export interface AppOptions {
     /**
@@ -31,7 +31,7 @@ export interface AppOptions {
 /** fetch 兼容的应用对象:可直接作为 Workers 默认导出,也可交给 node-server 的 serve。 */
 export interface App {
     fetch(request: Request, env?: unknown, waitUntil?: WaitUntil, services?: BotUpdateServices): Promise<Response>;
-    syncCommandMenus(env?: unknown): Promise<void>;
+    syncCommandMenus(env?: unknown, host?: string): Promise<void>;
 }
 
 function errorToString(e: Error | any): string {
@@ -147,19 +147,23 @@ function isOwnerStart(token: string, message: Telegram.Message | undefined): boo
     );
 }
 
-async function restoreButtonUpdates(request: Request, token: string) {
+async function restoreWebhookUpdates(host: string, token: string) {
     try {
         const api = createTelegramBotAPI(token);
         const { result: webhook } = await api.getWebhookInfoWithReturns();
         const updates = webhook?.allowed_updates;
-        // Telegram can retain a message-only update filter from a previous getUpdates client.
-        if (!updates?.length || updates.includes('callback_query') || webhook.has_custom_certificate) {
+        // Telegram can retain the previous explicit update filter across deployments.
+        if (
+            !updates?.length ||
+            BOT_UPDATE_TYPES.every(type => updates.includes(type)) ||
+            webhook.has_custom_certificate
+        ) {
             return;
         }
         const registeredUrl = URL.parse(webhook.url);
         if (
             !registeredUrl ||
-            registeredUrl.host !== new URL(request.url).host ||
+            registeredUrl.host !== host ||
             matchTelegramHook(registeredUrl.pathname)?.token !== token
         ) {
             return;
@@ -195,7 +199,7 @@ async function telegramWebhook(
         const body = (await request.json()) as Telegram.Update;
         if (isOwnerStart(token, body.message)) {
             const [, menus] = await Promise.all([
-                restoreButtonUpdates(request, token),
+                restoreWebhookUpdates(new URL(request.url).host, token),
                 publishCommandMenus(createTelegramBotAPI(token)),
             ]);
             if (Object.values(menus).some(menu => !(menu as { ok?: boolean }).ok)) {
@@ -293,9 +297,12 @@ export function createApp(options: AppOptions = {}): App {
     }
 
     return {
-        async syncCommandMenus(env?: unknown): Promise<void> {
+        async syncCommandMenus(env?: unknown, host?: string): Promise<void> {
             await setup(env);
-            await syncTelegramCommandMenus();
+            await Promise.all([
+                syncTelegramCommandMenus(),
+                host && ENV.TELEGRAM_TOKEN ? restoreWebhookUpdates(host, ENV.TELEGRAM_TOKEN) : null,
+            ]);
         },
         async fetch(
             request: Request,
