@@ -29,7 +29,13 @@ interface TikTokPost {
     downloadEnabled?: boolean;
     imagePost?: unknown;
     author?: { uniqueId?: string; nickname?: string };
-    video?: { downloadAddr?: unknown; download?: unknown; downloadAddrStruct?: unknown; duration?: number };
+    video?: {
+        downloadAddr?: unknown;
+        download?: unknown;
+        downloadAddrStruct?: unknown;
+        PlayAddrStruct?: { UrlList?: unknown; urlList?: unknown };
+        duration?: number;
+    };
     music?: { title?: string; authorName?: string };
 }
 
@@ -280,6 +286,20 @@ function officialDownloads(post: TikTokPost): URL[] {
         .slice(0, 3);
 }
 
+function isTikTokRenditionEndpoint(url: URL): boolean {
+    return isHttps(url) && url.origin === ORIGIN && url.pathname === '/aweme/v1/play/';
+}
+
+function publishedRendition(post: TikTokPost): URL | undefined {
+    const addresses = post.video?.PlayAddrStruct?.UrlList ?? post.video?.PlayAddrStruct?.urlList;
+    if (!Array.isArray(addresses)) return undefined;
+    // Use only the exact endpoint advertised in this post, not URL rewrites or generated signatures.
+    return addresses
+        .slice(0, 5)
+        .map(value => (typeof value === 'string' ? URL.parse(value) : null))
+        .find((url): url is URL => !!url && isTikTokRenditionEndpoint(url));
+}
+
 function temporaryFailure(error: unknown): boolean {
     if (error instanceof SourceUnavailable) {
         return error.status === 408 || error.status === 405 || (error.status !== undefined && error.status >= 500);
@@ -297,12 +317,30 @@ async function downloadPublicVideo(post: TikTokPost, id: string, pageUrl: URL, e
     if (!official.length && post.item_control?.can_repost !== true) return undefined;
 
     const signal = AbortSignal.timeout(22_000);
-    const officialSignal = AbortSignal.any([signal, AbortSignal.timeout(7500)]);
+    const officialSignal = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
     let tooLarge = false;
     for (const address of official) {
         if (officialSignal.aborted) break;
         try {
             return await download(address, id, pageUrl, officialSignal);
+        } catch (error) {
+            tooLarge ||= error instanceof FileTooLarge;
+        }
+    }
+    // Another rendition is eligible only when this public post publishes a download address.
+    const rendition =
+        official.length && (post.item_control?.can_repost === true || post.item_control?.can_download === true)
+            ? publishedRendition(post)
+            : undefined;
+    if (rendition && !signal.aborted) {
+        try {
+            return await download(
+                rendition,
+                id,
+                pageUrl,
+                signal,
+                url => isTikTokRenditionEndpoint(url) || isVideoCdn(url),
+            );
         } catch (error) {
             tooLarge ||= error instanceof FileTooLarge;
         }
@@ -320,6 +358,34 @@ async function downloadPublicVideo(post: TikTokPost, id: string, pageUrl: URL, e
     return undefined;
 }
 
+function findTikTokLink(text: string): URL | undefined {
+    const urls = text.match(/https:\/\/[^\s<>]+/gi) ?? [];
+    return urls
+        .map(value => URL.parse(value.replace(/[)\],.!?]+$/, '')))
+        .map(url => url && videoPage(url))
+        .find((url): url is URL => !!url);
+}
+
+export async function probeTikTokVideo(input: string) {
+    const entry = findTikTokLink(input);
+    if (!entry) return { size: 0 };
+    try {
+        const { response, url } = await resolveResponse(
+            entry,
+            videoPage,
+            { Accept: 'text/html' },
+            AbortSignal.timeout(8000),
+        );
+        const id = VIDEO_PATH.exec(url.pathname)?.[2];
+        const html = await new Blob(await readLimited(response, PAGE_LIMIT)).text();
+        const post = id && readPost(html, id);
+        const video = id && post && (await downloadPublicVideo(post, id, url, entry));
+        return { size: video ? video.size : 0, hasPost: !!post };
+    } catch {
+        return { size: 0 };
+    }
+}
+
 export async function handleTikTok({ message }: Telegram.Update, context: WorkerContext): Promise<Response | null> {
     if (
         !message?.from ||
@@ -330,30 +396,31 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
     ) {
         return null;
     }
-    const text = message.text ?? message.caption ?? '';
-    const replaceLink = isGroupChat(message.chat.type) && /^https:\/\/\S+$/i.test(message.text?.trim() ?? '');
-    const urls = text.match(/https:\/\/[^\s<>]+/gi) ?? [];
-    const entry = urls
-        .map(value => URL.parse(value.replace(/[)\],.!?]+$/, '')))
-        .map(url => url && videoPage(url))
-        .find(Boolean);
-    if (!entry) {
-        return null;
-    }
+    let video: string | File | undefined = message.has_protected_content ? undefined : message.video?.file_id;
+    const attachedDocument =
+        !message.has_protected_content && message.document?.mime_type?.startsWith('video/')
+            ? message.document.file_id
+            : undefined;
+    const attachedVideo = !!(video || attachedDocument);
+    const directLink = findTikTokLink(message.text ?? message.caption ?? '');
+    const reply = message.reply_to_message;
+    const repliedLink =
+        !directLink && attachedVideo && reply?.chat.id === message.chat.id && !reply.has_protected_content
+            ? findTikTokLink(reply.text ?? reply.caption ?? '')
+            : undefined;
+    const entry = directLink ?? repliedLink;
+    if (!entry) return null;
 
+    const group = isGroupChat(message.chat.type);
+    const replaceInput = group && (attachedVideo || /^https:\/\/\S+$/i.test(message.text?.trim() ?? ''));
     const destination = {
         chat_id: message.chat.id,
         message_thread_id: message.message_thread_id,
     };
     let source = entry;
     let post: TikTokPost | undefined;
-    let video: string | File | undefined = message.has_protected_content ? undefined : message.video?.file_id;
-    const attachedDocument =
-        !message.has_protected_content && message.document?.mime_type?.startsWith('video/')
-            ? message.document.file_id
-            : undefined;
     let reason =
-        'Hừm, em chưa lấy được video từ link này. Anh gửi video kèm link TikTok trong chú thích, em đăng cùng nguồn nha.';
+        'Nguồn TikTok chưa trả tệp video. Anh trả lời ngay tin chứa link bằng video hoặc tệp MP4, em đăng kèm tên tác giả nha.';
     try {
         const { url, response } = await resolveResponse(
             entry,
@@ -394,7 +461,17 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
             result = await sendDocument(video);
         }
         if (result && (await telegramOK(result))) {
-            if (replaceLink) await context.removeOwnerGroupInput();
+            if (replaceInput) await context.removeOwnerGroupInput();
+            if (
+                group &&
+                repliedLink &&
+                reply?.from?.id === message.from.id &&
+                /^https:\/\/\S+$/i.test(reply.text?.trim() ?? '')
+            ) {
+                await api
+                    .deleteMessage({ chat_id: message.chat.id, message_id: reply.message_id })
+                    .catch(() => undefined);
+            }
             return result;
         }
         reason = 'Ui, em lấy được video rồi mà Telegram chưa nhận. Anh thử gửi tệp video trực tiếp giúp em nha.';

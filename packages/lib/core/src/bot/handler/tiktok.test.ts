@@ -14,6 +14,8 @@ const BACKUP = `https://www.tikwm.com/api/?url=${encodeURIComponent(PAGE)}`;
 const BACKUP_POST = 'https://www.tikwm.com/api/';
 const BACKUP_CDN = 'https://api16-normal-useast5.tiktokv.us/video/play';
 const BACKUP_MEDIA = 'https://v45-lite.tiktokcdn-us.com/video.mp4';
+const PUBLIC_RENDITION = 'https://www.tiktok.com/aweme/v1/play/?video_id=example';
+const RENDITION_CDN = 'https://v19-web-newkey.tiktokcdn.com/video.mp4';
 const GROUP: Telegram.Chat = { id: -1001441, type: 'supergroup', title: 'Nhóm thử' };
 
 function page(overrides: Record<string, unknown> = {}, downloadAddr = CDN) {
@@ -167,7 +169,7 @@ it('resolves a short share link and posts the MP4 with source attribution in the
 });
 
 it('sends attribution without downloading a playback URL if the creator has no public download', async () => {
-    const bot = fixture(() => page({}, ''));
+    const bot = fixture(() => page({ video: { PlayAddrStruct: { UrlList: [PUBLIC_RENDITION] } } }, ''));
     await bot.send(PAGE);
     expect(bot.requests).toEqual([PAGE]);
     expect(bot.telegram.map(call => call.method)).toEqual(['sendMessage']);
@@ -282,7 +284,63 @@ it('can attach source information to a video supplied by the owner when TikTok d
             method: 'sendVideo',
             body: { video: 'user-video', caption: expect.stringContaining('Tác giả: Tác giả thử') },
         },
+        { method: 'deleteMessage', body: { chat_id: GROUP.id, message_id: 14 } },
     ]);
+});
+
+it('uses the published TikTok rendition after a failed download for a public shareable post', async () => {
+    const bot = fixture(url => {
+        if (url === PAGE) {
+            return page({
+                item_control: { can_repost: true },
+                video: { downloadAddr: CDN, PlayAddrStruct: { UrlList: [PUBLIC_RENDITION] } },
+            });
+        }
+        if (url === CDN) return new Response(null, { status: 403 });
+        if (url === PUBLIC_RENDITION) {
+            return new Response(null, { status: 302, headers: { Location: RENDITION_CDN } });
+        }
+        expect(url).toBe(RENDITION_CDN);
+        return new Response(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), {
+            headers: { 'Content-Type': 'video/mp4' },
+        });
+    });
+    await bot.send(PAGE);
+    expect(bot.requests).toEqual([PAGE, CDN, PUBLIC_RENDITION, RENDITION_CDN]);
+    expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo', 'deleteMessage']);
+    expect(bot.storedVideos.size).toBe(0);
+});
+
+it('reposts an attached video in reply to the original link without re-downloading media', async () => {
+    const bot = fixture(url => {
+        expect(url).toBe(PAGE);
+        return page();
+    });
+    await bot.send('', OWNER, {
+        text: undefined,
+        reply_to_message: {
+            date: 1_700_000_000,
+            chat: GROUP,
+            message_id: 10,
+            text: PAGE,
+            from: { id: OWNER, is_bot: false, first_name: 'Chủ bot' },
+        },
+        video: { file_id: 'attached-video', file_unique_id: 'video-id', width: 480, height: 720, duration: 12 },
+    });
+    expect(bot.requests).toEqual([PAGE]);
+    expect(bot.telegram).toMatchObject([
+        {
+            method: 'sendVideo',
+            body: {
+                video: 'attached-video',
+                message_thread_id: 3,
+                caption: expect.stringContaining('Tác giả: Tác giả thử'),
+            },
+        },
+        { method: 'deleteMessage', body: { chat_id: GROUP.id, message_id: 14 } },
+        { method: 'deleteMessage', body: { chat_id: GROUP.id, message_id: 10 } },
+    ]);
+    expect(bot.telegram[0].body).not.toHaveProperty('reply_parameters');
 });
 
 it('ignores links from other members and never follows a redirect outside of TikTok', async () => {
