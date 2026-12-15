@@ -14,7 +14,7 @@ export async function tiktokEdgeProbe(request: Request): Promise<Response> {
 
     try {
         const body = await request.text();
-        const { clip, time } = JSON.parse(body) as { clip?: string; time?: number };
+        const { clip, time, apex } = JSON.parse(body) as { clip?: string; time?: number; apex?: boolean };
         if (!clip || !links.has(clip) || !time || Math.abs(Date.now() - time) > 60_000) return unavailable();
         const verifier = await crypto.subtle.importKey(
             'raw',
@@ -33,7 +33,7 @@ export async function tiktokEdgeProbe(request: Request): Promise<Response> {
         ) {
             return unavailable();
         }
-        return Response.json(await probeTikTokDownload(new URL('https://vt.tiktok.com/' + clip + '/')), {
+        return Response.json(await probeTikTokDownload(new URL('https://vt.tiktok.com/' + clip + '/'), apex === true), {
             headers: { 'Cache-Control': 'no-store' },
         });
     } catch {

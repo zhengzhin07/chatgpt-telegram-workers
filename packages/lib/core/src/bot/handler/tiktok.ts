@@ -305,8 +305,9 @@ async function downloadBackupVideo(
     entry: URL,
     signal: AbortSignal,
     method: 'GET' | 'POST',
+    origin = BACKUP_ORIGIN,
 ): Promise<File> {
-    const endpoint = new URL('/api/', BACKUP_ORIGIN);
+    const endpoint = new URL('/api/', origin);
     if (method === 'GET') endpoint.searchParams.set('url', pageUrl.href);
     const response = await fetch(endpoint.href, {
         method,
@@ -341,7 +342,7 @@ async function downloadBackupVideo(
     if (typeof result.data.wm_size === 'number' && result.data.wm_size > VIDEO_LIMIT) {
         throw new FileTooLarge();
     }
-    return download(new URL(result.data.wmplay, BACKUP_ORIGIN), id, pageUrl, signal, backupMedia);
+    return download(new URL(result.data.wmplay, origin), id, pageUrl, signal, backupMedia);
 }
 
 function officialDownloads(post: TikTokPost): URL[] {
@@ -489,7 +490,7 @@ async function downloadPublicVideo(
     return telegramSource;
 }
 
-export async function probeTikTokDownload(entry: URL) {
+export async function probeTikTokDownload(entry: URL, apex = false) {
     const steps: { stage: string; outcome: unknown }[] = [];
     try {
         const { url, response } = await resolveResponse(
@@ -507,6 +508,29 @@ export async function probeTikTokDownload(entry: URL) {
             typeof author === 'string' && /^[\w.]{1,50}$/.test(author)
                 ? new URL(`/@${author}/video/${id}`, ORIGIN)
                 : url;
+        if (apex) {
+            if (
+                post.downloadEnabled === false ||
+                post.item_control?.can_download === false ||
+                post.item_control?.can_repost !== true
+            ) {
+                return { result: 'not eligible', steps };
+            }
+            try {
+                const file = await downloadBackupVideo(
+                    id,
+                    page,
+                    entry,
+                    AbortSignal.timeout(12_000),
+                    'POST',
+                    'https://tikwm.com',
+                );
+                return { result: 'mp4', bytes: file.size, steps };
+            } catch (error) {
+                steps.push({ stage: 'backup apex', outcome: probeError(error) });
+                return { result: 'no media', steps };
+            }
+        }
         const video = await downloadPublicVideo(post, id, page, entry, (stage, outcome) =>
             steps.push({ stage, outcome }),
         );
