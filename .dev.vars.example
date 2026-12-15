@@ -21,3 +21,9 @@ ADMIN_PASSWORD=
 # Optional: public HTTPS base URL, preferred over the publicBaseUrl stored in
 # the admin panel. When unset the worker discovers its own host on /init.
 # PUBLIC_BASE_URL=
+
+# Optional: HTTPS URL of a Cobalt instance you control or have permission to use.
+# Public TikTok video requests can use its signed MP4 tunnel.
+# TIKTOK_COBALT_URL=
+# Add this key as a Cloudflare secret if the instance uses API-key authentication.
+# TIKTOK_COBALT_API_KEY=

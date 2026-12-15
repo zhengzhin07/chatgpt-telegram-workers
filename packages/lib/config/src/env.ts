@@ -25,6 +25,8 @@ class Environment {
     TELEGRAM_SECRET_TOKEN = '';
     /** 可选:公网 HTTPS 地址,设置后优先于 KV 配置里的 publicBaseUrl */
     PUBLIC_BASE_URL = '';
+    TIKTOK_COBALT_URL = '';
+    TIKTOK_COBALT_API_KEY = '';
 
     // -- 平台绑定 --
     AI_BINDING: WorkersAIBinding | null = null;
@@ -78,6 +80,12 @@ class Environment {
             `${source.PUBLIC_BASE_URL}`.trim() !== ''
         ) {
             this.PUBLIC_BASE_URL = `${source.PUBLIC_BASE_URL}`.trim().replace(/\/+$/, '');
+        }
+        if (typeof source.TIKTOK_COBALT_URL === 'string') {
+            this.TIKTOK_COBALT_URL = source.TIKTOK_COBALT_URL.trim();
+        }
+        if (typeof source.TIKTOK_COBALT_API_KEY === 'string') {
+            this.TIKTOK_COBALT_API_KEY = source.TIKTOK_COBALT_API_KEY.trim();
         }
     }
 

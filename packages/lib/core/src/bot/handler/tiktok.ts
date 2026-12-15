@@ -201,14 +201,14 @@ function sourceCaption(url: URL, post?: TikTokPost): string {
 async function download(
     source: URL,
     id: string,
-    pageUrl: URL,
+    pageUrl: URL | undefined,
     signal: AbortSignal,
     allowMedia = isVideoCdn,
 ): Promise<File> {
     const { response } = await resolveResponse(
         source,
         url => (allowMedia(url) ? url : null),
-        { Referer: pageUrl.href, Accept: 'video/mp4, application/octet-stream' },
+        { ...(pageUrl ? { Referer: pageUrl.href } : {}), Accept: 'video/mp4, application/octet-stream' },
         AbortSignal.any([signal, AbortSignal.timeout(8000)]),
     );
     const type = response.headers.get('Content-Type')?.split(';', 1)[0].toLowerCase();
@@ -231,6 +231,41 @@ async function download(
         throw new Error('Invalid MP4');
     }
     return video;
+}
+
+async function downloadCobaltVideo(id: string, pageUrl: URL, signal: AbortSignal): Promise<File | undefined> {
+    const endpoint = URL.parse(ENV.TIKTOK_COBALT_URL);
+    if (!endpoint || !isHttps(endpoint) || endpoint.search || endpoint.hash) return undefined;
+    endpoint.pathname = `${endpoint.pathname.replace(/\/+$/, '')}/`;
+    const tunnelPath = new URL('tunnel', endpoint).pathname;
+    const isTunnel = (url: URL) => isHttps(url) && url.origin === endpoint.origin && url.pathname === tunnelPath;
+    const response = await fetch(endpoint.href, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            ...(ENV.TIKTOK_COBALT_API_KEY ? { Authorization: `Api-Key ${ENV.TIKTOK_COBALT_API_KEY}` } : {}),
+        },
+        body: JSON.stringify({
+            url: pageUrl.href,
+            videoQuality: '720',
+            downloadMode: 'auto',
+            alwaysProxy: true,
+            localProcessing: 'disabled',
+        }),
+        signal,
+    });
+    if (!response.ok) {
+        await response.body?.cancel();
+        throw new SourceUnavailable(response.status);
+    }
+    const result = JSON.parse(await new Blob(await readLimited(response, 32 * 1024)).text()) as {
+        status?: string;
+        url?: string;
+    } | null;
+    const tunnel = result?.status === 'tunnel' && typeof result.url === 'string' ? URL.parse(result.url) : null;
+    return tunnel && isTunnel(tunnel) ? download(tunnel, id, undefined, signal, isTunnel) : undefined;
 }
 
 async function downloadBackupVideo(
@@ -314,7 +349,9 @@ function temporaryFailure(error: unknown): boolean {
 async function downloadPublicVideo(post: TikTokPost, id: string, pageUrl: URL, entry: URL): Promise<File | undefined> {
     if (post.downloadEnabled === false || post.item_control?.can_download === false) return undefined;
     const official = officialDownloads(post);
-    if (!official.length && post.item_control?.can_repost !== true) return undefined;
+    const verifiedDownload =
+        official.length > 0 || post.downloadEnabled === true || post.item_control?.can_download === true;
+    if (!verifiedDownload && post.item_control?.can_repost !== true) return undefined;
 
     const signal = AbortSignal.timeout(22_000);
     const officialSignal = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
@@ -323,6 +360,15 @@ async function downloadPublicVideo(post: TikTokPost, id: string, pageUrl: URL, e
         if (officialSignal.aborted) break;
         try {
             return await download(address, id, pageUrl, officialSignal);
+        } catch (error) {
+            tooLarge ||= error instanceof FileTooLarge;
+        }
+    }
+    if (verifiedDownload && post.item_control?.can_repost !== false && ENV.TIKTOK_COBALT_URL && !signal.aborted) {
+        try {
+            const relaySignal = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
+            const video = await downloadCobaltVideo(id, pageUrl, relaySignal);
+            if (video) return video;
         } catch (error) {
             tooLarge ||= error instanceof FileTooLarge;
         }

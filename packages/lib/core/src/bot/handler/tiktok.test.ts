@@ -16,6 +16,8 @@ const BACKUP_CDN = 'https://api16-normal-useast5.tiktokv.us/video/play';
 const BACKUP_MEDIA = 'https://v45-lite.tiktokcdn-us.com/video.mp4';
 const PUBLIC_RENDITION = 'https://www.tiktok.com/aweme/v1/play/?video_id=example';
 const RENDITION_CDN = 'https://v19-web-newkey.tiktokcdn.com/video.mp4';
+const COBALT = 'https://cobalt.example.test/';
+const TUNNEL = `${COBALT}tunnel?token=test`;
 const GROUP: Telegram.Chat = { id: -1001441, type: 'supergroup', title: 'Nhóm thử' };
 
 function page(overrides: Record<string, unknown> = {}, downloadAddr = CDN) {
@@ -47,6 +49,8 @@ function fixture(web: (url: string, options: RequestInit) => Response, videoAcce
     ENV.merge({
         TELEGRAM_TOKEN: TOKEN,
         ADMIN_ID: OWNER,
+        TIKTOK_COBALT_URL: '',
+        TIKTOK_COBALT_API_KEY: '',
         DATABASE: {
             async get(key: string) {
                 return key === GLOBAL_CONFIG_KEY
@@ -118,6 +122,54 @@ function fixture(web: (url: string, options: RequestInit) => Response, videoAcce
 afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+});
+
+it('uses a configured Cobalt tunnel for an eligible TikTok video without storing the MP4', async () => {
+    const bot = fixture((url, request) => {
+        if (url === PAGE) return page();
+        if (url === CDN) return new Response(null, { status: 403 });
+        if (url === COBALT) {
+            expect(request.method).toBe('POST');
+            expect(new Headers(request.headers).get('Authorization')).toBe('Api-Key test-key');
+            expect(JSON.parse(String(request.body))).toMatchObject({
+                url: PAGE,
+                downloadMode: 'auto',
+                alwaysProxy: true,
+                localProcessing: 'disabled',
+            });
+            return Response.json({ status: 'tunnel', url: TUNNEL });
+        }
+        expect(url).toBe(TUNNEL);
+        expect(new Headers(request.headers).has('Authorization')).toBe(false);
+        return new Response(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), {
+            headers: { 'Content-Type': 'video/mp4' },
+        });
+    });
+    ENV.merge({ TIKTOK_COBALT_URL: COBALT, TIKTOK_COBALT_API_KEY: 'test-key' });
+    await bot.send(PAGE);
+    expect(bot.requests).toEqual([PAGE, CDN, COBALT, TUNNEL]);
+    expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo', 'deleteMessage']);
+    expect(bot.storedVideos.size).toBe(0);
+});
+
+it('keeps foreign relay responses and restricted TikTok posts out of Cobalt downloads', async () => {
+    const bot = fixture(url => {
+        if (url === PAGE) return page();
+        if (url === CDN) return new Response(null, { status: 403 });
+        if (url === COBALT) return Response.json({ status: 'tunnel', url: 'https://unexpected.test/tunnel' });
+        expect(url).toBe(BACKUP);
+        return Response.json({ code: -2 });
+    });
+    ENV.merge({ TIKTOK_COBALT_URL: COBALT });
+    await bot.send(PAGE);
+    expect(bot.requests).toEqual([PAGE, CDN, COBALT, BACKUP]);
+    expect(bot.telegram.map(call => call.method)).toEqual(['sendMessage']);
+
+    const restricted = fixture(() => page({ item_control: { can_download: false, can_repost: true } }));
+    ENV.merge({ TIKTOK_COBALT_URL: COBALT });
+    await restricted.send(PAGE);
+    expect(restricted.requests).toEqual([PAGE]);
+    expect(restricted.telegram.map(call => call.method)).toEqual(['sendMessage']);
 });
 
 it('schedules TikTok group replies for one minute and leaves private TikTok replies unscheduled', async () => {
