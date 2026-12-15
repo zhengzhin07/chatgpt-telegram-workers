@@ -346,7 +346,12 @@ function temporaryFailure(error: unknown): boolean {
     );
 }
 
-async function downloadPublicVideo(post: TikTokPost, id: string, pageUrl: URL, entry: URL): Promise<File | undefined> {
+async function downloadPublicVideo(
+    post: TikTokPost,
+    id: string,
+    pageUrl: URL,
+    entry: URL,
+): Promise<File | URL | undefined> {
     if (post.downloadEnabled === false || post.item_control?.can_download === false) return undefined;
     const official = officialDownloads(post);
     const verifiedDownload =
@@ -356,12 +361,21 @@ async function downloadPublicVideo(post: TikTokPost, id: string, pageUrl: URL, e
     const signal = AbortSignal.timeout(22_000);
     const officialSignal = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
     let tooLarge = false;
+    let telegramSource: URL | undefined;
+    const canFetchFromTelegram =
+        post.item_control?.can_repost !== false &&
+        (post.item_control?.can_repost === true ||
+            post.item_control?.can_download === true ||
+            post.downloadEnabled === true);
     for (const address of official) {
         if (officialSignal.aborted) break;
         try {
             return await download(address, id, pageUrl, officialSignal);
         } catch (error) {
             tooLarge ||= error instanceof FileTooLarge;
+            if (canFetchFromTelegram && error instanceof SourceUnavailable && error.status === 403) {
+                telegramSource ??= address;
+            }
         }
     }
     if (verifiedDownload && post.item_control?.can_repost !== false && ENV.TIKTOK_COBALT_URL && !signal.aborted) {
@@ -401,7 +415,8 @@ async function downloadPublicVideo(post: TikTokPost, id: string, pageUrl: URL, e
         }
     }
     if (tooLarge) throw new FileTooLarge();
-    return undefined;
+    // Telegram can fetch the advertised public file itself when the CDN rejects the Worker's request.
+    return telegramSource;
 }
 
 function findTikTokLink(text: string): URL | undefined {
@@ -422,7 +437,7 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
     ) {
         return null;
     }
-    let video: string | File | undefined = message.has_protected_content ? undefined : message.video?.file_id;
+    let video: string | File | URL | undefined = message.has_protected_content ? undefined : message.video?.file_id;
     const attachedDocument =
         !message.has_protected_content &&
         message.document &&
@@ -483,7 +498,14 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
         const sendDocument = (document: string | File) =>
             api.sendDocument({ ...destination, document, caption }).catch(() => null);
         let result = video
-            ? await api.sendVideo({ ...destination, video, caption, supports_streaming: true }).catch(() => null)
+            ? await api
+                  .sendVideo({
+                      ...destination,
+                      video: video instanceof URL ? video.href : video,
+                      caption,
+                      supports_streaming: true,
+                  })
+                  .catch(() => null)
             : await sendDocument(attachedDocument!);
         if (video instanceof File && result && [400, 413, 415].includes(result.status)) {
             result = await sendDocument(video);
@@ -502,7 +524,10 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
             }
             return result;
         }
-        reason = 'Ui, em lấy được video rồi mà Telegram chưa nhận. Anh thử gửi tệp video trực tiếp giúp em nha.';
+        reason =
+            video instanceof URL
+                ? 'Em nhận ra link rồi, nhưng Telegram chưa lấy được video từ TikTok. Anh thử lại sau nha~'
+                : 'Ui, em lấy được video rồi mà Telegram chưa nhận. Anh thử gửi tệp video trực tiếp giúp em nha.';
     }
     return api.sendMessage({
         ...destination,

@@ -256,6 +256,56 @@ it('posts the watermarked video when the public TikTok download is denied by its
     expect(String((bot.telegram[0].body as FormData).get('caption'))).not.toContain(PAGE);
 });
 
+it('lets Telegram fetch the official public download if the Worker receives a CDN 403 and the backup fails', async () => {
+    const bot = fixture(url => {
+        if (url === SHORT) return new Response(null, { status: 302, headers: { Location: PAGE } });
+        if (url === PAGE) return page({ item_control: { can_repost: true } });
+        if (url === CDN) return new Response(null, { status: 403 });
+        expect(url).toBe(BACKUP);
+        return Response.json({ code: -2 });
+    });
+    const scheduleGroupReplyDeletion = vi.fn(async () => {});
+    const tasks: Promise<unknown>[] = [];
+    await bot.send(SHORT, OWNER, {}, task => void tasks.push(task), { scheduleGroupReplyDeletion });
+    await Promise.all(tasks);
+
+    expect(bot.requests).toEqual([SHORT, PAGE, CDN, BACKUP]);
+    expect(bot.telegram).toMatchObject([
+        {
+            method: 'sendVideo',
+            body: {
+                video: CDN,
+                chat_id: GROUP.id,
+                message_thread_id: 3,
+                caption: expect.stringContaining('Tác giả: Tác giả thử'),
+            },
+        },
+        { method: 'deleteMessage', body: { chat_id: GROUP.id, message_id: 14 } },
+    ]);
+    expect((bot.telegram[0].body as { caption: string }).caption).not.toContain(PAGE);
+    expect(scheduleGroupReplyDeletion).toHaveBeenCalledExactlyOnceWith({
+        chatId: GROUP.id,
+        messageId: 50,
+        apiDomain: 'https://api.telegram.org',
+        deleteAt: expect.any(Number),
+    });
+    expect(bot.storedVideos.size).toBe(0);
+});
+
+it('keeps the original link if Telegram also fails to fetch the public file', async () => {
+    const bot = fixture(url => {
+        if (url === PAGE) return page({ downloadEnabled: true });
+        if (url === CDN) return new Response(null, { status: 403 });
+        expect(url).toBe(BACKUP);
+        return Response.json({ code: -2 });
+    }, false);
+    await bot.send(PAGE);
+    expect(bot.telegram).toMatchObject([
+        { method: 'sendVideo', body: { video: CDN } },
+        { method: 'sendMessage', body: { text: expect.stringContaining('Telegram chưa lấy được video từ TikTok') } },
+    ]);
+});
+
 it('posts a watermarked video from a short link when TikTok allows reposting but omits its download URL', async () => {
     const bot = fixture(url => {
         if (url === SHORT) return new Response(null, { status: 301, headers: { Location: PAGE } });
