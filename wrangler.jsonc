@@ -33,9 +33,13 @@
         "bindings": [
             { "name": "GROUP_REPLY_EXPIRY", "class_name": "GroupReplyExpiry" },
             { "name": "GROUP_MEMBER_DIRECTORY", "class_name": "GroupMemberDirectory" },
+            { "name": "TIKTOK_APIFY_JOBS", "class_name": "TikTokApifyJob" },
         ],
     },
-    "migrations": [{ "tag": "group-tools-v1", "new_sqlite_classes": ["GroupReplyExpiry", "GroupMemberDirectory"] }],
+    "migrations": [
+        { "tag": "group-tools-v1", "new_sqlite_classes": ["GroupReplyExpiry", "GroupMemberDirectory"] },
+        { "tag": "tiktok-apify-v1", "new_sqlite_classes": ["TikTokApifyJob"] },
+    ],
 
     // `local` is the wrangler dev placeholder for "not configured" and passes config
     // validation. Cloudflare Workers Builds replaces it via the DEPLOY_KV_NAMESPACE_ID

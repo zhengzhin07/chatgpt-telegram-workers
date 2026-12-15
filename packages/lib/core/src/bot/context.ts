@@ -13,10 +13,22 @@ export interface GroupReplyDeletion {
     deleteAt: number;
 }
 export type ScheduleGroupReplyDeletion = (deletion: GroupReplyDeletion) => Promise<void>;
+export interface TikTokDownloadJob {
+    source: string;
+    videoId: string;
+    caption: string;
+    chatId: number;
+    messageId: number;
+    threadId?: number;
+    apiDomain: string;
+    group: boolean;
+    replaceInput: boolean;
+}
 export interface BotUpdateServices {
     scheduleGroupReplyDeletion?: ScheduleGroupReplyDeletion;
     groupMemberDirectory?: GroupMemberDirectory;
     groupSafetyStore?: GroupSafetyStore;
+    scheduleTikTokDownload?: (job: TikTokDownloadJob) => Promise<void>;
 }
 const GROUP_MESSAGE_LIFETIME_MS = 15_000;
 const OWNER_COMMAND = /^\/[a-z0-9_]{1,32}(?:@([a-z0-9_]{1,32}))?(?=\s|$)/i;
@@ -107,6 +119,7 @@ export class WorkerContext {
         readonly groupMemberDirectory?: GroupMemberDirectory,
         private readonly deleteOwnerInput?: () => Promise<boolean>,
         readonly groupSafetyStore?: GroupSafetyStore,
+        readonly scheduleTikTokDownload?: BotUpdateServices['scheduleTikTokDownload'],
     ) {
         this.SHARE_CONTEXT = SHARE_CONTEXT;
         this.api = api;
@@ -131,6 +144,7 @@ export class WorkerContext {
                 owner ? services?.groupMemberDirectory : undefined,
                 undefined,
                 owner ? services?.groupSafetyStore : undefined,
+                services?.scheduleTikTokDownload,
             );
         }
         const apiDomain = ENV.CONFIG.settings.telegramApiDomain;
@@ -208,6 +222,7 @@ export class WorkerContext {
             services?.groupMemberDirectory,
             deleteOwnerInput,
             services?.groupSafetyStore,
+            services?.scheduleTikTokDownload,
         );
     }
 

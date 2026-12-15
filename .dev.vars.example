@@ -27,3 +27,6 @@ ADMIN_PASSWORD=
 # TIKTOK_COBALT_URL=
 # Add this key as a Cloudflare secret if the instance uses API-key authentication.
 # TIKTOK_COBALT_API_KEY=
+# Optional. Use an Apify Free account. Only failed public TikTok downloads use this token.
+# Set as a Cloudflare Secret. Apify stores one temporary MP4 per run before cleanup.
+# TIKTOK_APIFY_TOKEN=

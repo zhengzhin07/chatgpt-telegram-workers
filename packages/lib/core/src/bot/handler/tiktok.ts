@@ -521,6 +521,7 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
     };
     let source = entry;
     let post: TikTokPost | undefined;
+    let apifyVideoId: string | undefined;
     let reason =
         'Nguồn TikTok chưa trả tệp video. Anh trả lời ngay tin chứa link bằng video hoặc tệp MP4, em đăng kèm tên tác giả nha.';
     try {
@@ -541,6 +542,17 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
                 source = new URL(`/@${author}/video/${id}`, ORIGIN);
             }
             if (!video && !attachedDocument && post) {
+                if (
+                    post.downloadEnabled !== false &&
+                    post.item_control?.can_download !== false &&
+                    post.item_control?.can_repost !== false &&
+                    (post.downloadEnabled === true ||
+                        post.item_control?.can_download === true ||
+                        post.item_control?.can_repost === true ||
+                        officialDownloads(post).length > 0)
+                ) {
+                    apifyVideoId = id;
+                }
                 video = await downloadPublicVideo(post, id, source, entry);
             }
         } else {
@@ -548,6 +560,7 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
         }
     } catch (error) {
         if (error instanceof FileTooLarge) {
+            apifyVideoId = undefined;
             reason = `Ui, video vượt ${VIDEO_LIMIT_MB} MB hoặc trang nguồn quá lớn. Anh gửi tệp video trực tiếp giúp em nha.`;
         }
     }
@@ -583,10 +596,29 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
             }
             return result;
         }
+        if (!result || ![400, 413, 415].includes(result.status)) apifyVideoId = undefined;
         reason =
             video instanceof URL
                 ? 'Em nhận ra link rồi, nhưng Telegram chưa lấy được video từ TikTok. Anh thử lại sau nha~'
                 : 'Ui, em lấy được video rồi mà Telegram chưa nhận. Anh thử gửi tệp video trực tiếp giúp em nha.';
+    }
+    if (apifyVideoId && context.scheduleTikTokDownload) {
+        try {
+            await context.scheduleTikTokDownload({
+                source: source.href,
+                videoId: apifyVideoId,
+                caption,
+                chatId: message.chat.id,
+                messageId: message.message_id,
+                threadId: message.message_thread_id,
+                apiDomain: api.baseURL,
+                group,
+                replaceInput,
+            });
+            return new Response(null, { status: 200 });
+        } catch {
+            console.warn('Unable to queue the Apify TikTok download');
+        }
     }
     return api.sendMessage({
         ...destination,

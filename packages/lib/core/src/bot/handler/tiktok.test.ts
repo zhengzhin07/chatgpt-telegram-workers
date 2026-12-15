@@ -331,6 +331,39 @@ it('posts a watermarked video from a short link when TikTok allows reposting but
     expect(bot.telegram[1].body).toEqual({ chat_id: GROUP.id, message_id: 14 });
 });
 
+it('queues Apify only after the normal sources fail and keeps the original group message', async () => {
+    const bot = fixture(url => {
+        if (url === SHORT) return new Response(null, { status: 302, headers: { Location: PAGE } });
+        if (url === PAGE) return page({ item_control: { can_repost: true } }, '');
+        expect(url).toBe(BACKUP_POST);
+        return Response.json({ code: -2 });
+    });
+    const scheduleTikTokDownload = vi.fn(async () => {});
+    await bot.send(SHORT, OWNER, {}, undefined, { scheduleTikTokDownload });
+    expect(scheduleTikTokDownload).toHaveBeenCalledExactlyOnceWith({
+        source: PAGE,
+        videoId: ID,
+        caption: expect.stringContaining('Tác giả: Tác giả thử'),
+        chatId: GROUP.id,
+        messageId: 14,
+        threadId: 3,
+        apiDomain: 'https://api.telegram.org',
+        group: true,
+        replaceInput: true,
+    });
+    expect(bot.telegram).toEqual([]);
+    expect(bot.storedVideos.size).toBe(0);
+});
+
+it('skips Apify when the creator disabled downloads', async () => {
+    const bot = fixture(() => page({ item_control: { can_repost: true, can_download: false } }));
+    const scheduleTikTokDownload = vi.fn(async () => {});
+    await bot.send(PAGE, OWNER, {}, undefined, { scheduleTikTokDownload });
+    expect(scheduleTikTokDownload).not.toHaveBeenCalled();
+    expect(bot.requests).toEqual([PAGE]);
+    expect(bot.telegram.map(call => call.method)).toEqual(['sendMessage']);
+});
+
 it('sends the downloaded MP4 as a file if Telegram rejects video delivery', async () => {
     const bot = fixture(
         url =>

@@ -11,8 +11,10 @@ interface ObjectNamespace {
     getByName(name: string): { fetch(request: string, init: RequestInit): Promise<Response> };
 }
 
-interface WorkerBindings {
+export interface WorkerBindings {
     TELEGRAM_TOKEN?: string;
+    TIKTOK_APIFY_TOKEN?: string;
+    TIKTOK_APIFY_JOBS?: ObjectNamespace;
     GROUP_REPLY_EXPIRY?: ObjectNamespace;
     GROUP_MEMBER_DIRECTORY?: ObjectNamespace;
 }
@@ -21,6 +23,7 @@ export function botGroupServices(env: unknown): BotUpdateServices {
     const bindings = env as WorkerBindings | undefined;
     const expiry = bindings?.GROUP_REPLY_EXPIRY;
     const directory = bindings?.GROUP_MEMBER_DIRECTORY;
+    const apifyJobs = bindings?.TIKTOK_APIFY_JOBS;
     async function call(namespace: ObjectNamespace, name: string, route: string, body: unknown): Promise<Response> {
         const response = await namespace.getByName(name).fetch(`https://group.internal/${route}`, {
             method: 'POST',
@@ -37,6 +40,12 @@ export function botGroupServices(env: unknown): BotUpdateServices {
             (async job => {
                 await call(expiry, `${job.chatId}:${job.messageId}`, 'schedule', job);
             }),
+        scheduleTikTokDownload:
+            apifyJobs && bindings?.TIKTOK_APIFY_TOKEN?.trim()
+                ? async job => {
+                      await call(apifyJobs, `${job.chatId}:${job.messageId}`, 'schedule', job);
+                  }
+                : undefined,
         groupMemberDirectory: directory && {
             async remember(chatId, profiles, seenAt) {
                 await call(directory, String(chatId), 'remember', { profiles, seenAt });
@@ -55,7 +64,7 @@ export function botGroupServices(env: unknown): BotUpdateServices {
     };
 }
 
-interface AlarmState {
+export interface AlarmState {
     storage: {
         get<T>(key: string): Promise<T | undefined>;
         put(key: string, value: unknown): Promise<void>;

@@ -4,6 +4,7 @@ import { enablePublicAccessOnce } from './public-access';
 import { retireTikTokCache } from './retire-tiktok-cache';
 
 export { GroupMemberDirectory, GroupReplyExpiry } from './bot-group-services';
+export { TikTokApifyJob } from './tiktok-apify-job';
 
 /**
  * Cloudflare Workers 入口:最小依赖、自包含单文件。
