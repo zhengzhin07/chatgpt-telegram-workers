@@ -184,18 +184,27 @@ it('opens IPA in the same group topic when an admin registers only the phrase', 
     await bot.send('Anh ơi cho em xin ipa với');
     await bot.send('xin ipabc', MEMBER, { chat: shareChat });
     expect(bot.calls).toHaveLength(before);
-    await bot.send('Anh ơi cho em xin IPA với!', MEMBER, { chat: shareChat, message_thread_id: 15 });
-    expect(bot.calls.at(-1)).toMatchObject({
-        method: 'sendMessage',
-        payload: {
-            chat_id: shareChat.id,
-            message_thread_id: 15,
-            text: expect.stringContaining('Kho IPA của em'),
-            reply_markup: {
-                inline_keyboard: [[{ text: 'App.ipa', callback_data: expect.stringMatching(/^ipa:file:/) }]],
+    for (const text of [
+        'Anh ơi cho em xin IPA với!',
+        'Chị ơi, cho em xin file IPA với ạ!',
+        'Em cần #XIN_IPA để cài thử nha.',
+        'Ai cho em xin 【ＩＰＡ】 với?',
+    ]) {
+        const previousCalls = bot.calls.length;
+        await bot.send(text, MEMBER, { chat: shareChat, message_thread_id: 15 });
+        expect(bot.calls).toHaveLength(previousCalls + 1);
+        expect(bot.calls.at(-1)).toMatchObject({
+            method: 'sendMessage',
+            payload: {
+                chat_id: shareChat.id,
+                message_thread_id: 15,
+                text: expect.stringContaining('Kho IPA của em'),
+                reply_markup: {
+                    inline_keyboard: [[{ text: 'App.ipa', callback_data: expect.stringMatching(/^ipa:file:/) }]],
+                },
             },
-        },
-    });
+        });
+    }
     await bot.send('/quanlynhom tat', ADMIN, { chat: ownerChat });
     const paused = bot.calls.length;
     await bot.send('xin ipa', MEMBER, { chat: shareChat });
@@ -229,7 +238,7 @@ it('uses current rules for known intents and drafts other replies once without g
     );
     await bot.send('/tukhoa cho xin nội quy', ADMIN);
     await bot.send('/datnoiquy Nhớ chào nhau trước nhé.', ADMIN);
-    await bot.send('cho xin nội quy', MEMBER);
+    await bot.send('Mọi người cho xin bản NOi-QUY với ạ!', MEMBER);
     expect(bot.reply()).toBe('Nhớ chào nhau trước nhé.');
     expect(bot.calls.some(call => call.method === 'completions')).toBe(false);
     await bot.send('/tukhoa lịch sinh hoạt', ADMIN);

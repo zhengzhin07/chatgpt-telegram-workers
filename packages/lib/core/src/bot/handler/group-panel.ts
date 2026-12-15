@@ -13,7 +13,7 @@ const OWNER_MEMBER = 'Anh gửi @username, ID hoặc tên em đã nhận diện 
 const prompts = {
     tukhoa: [
         'Thêm từ khóa',
-        'Anh gửi cụm từ thôi nha. Ví dụ: xin ipa\nEm tự chọn cách trả lời. Với “xin ipa”, em mở kho ngay trong nhóm, yo~',
+        'Anh gửi cụm từ thôi nha. Ví dụ: xin ipa\nAi nhắn “chị ơi, cho em xin file IPA với” thì em mở kho ngay trong nhóm, yo~',
     ],
     xoatukhoa: ['Xóa từ khóa', 'Anh gửi từ khóa cần gỡ, em sẽ thôi trả lời câu đó nha.'],
     khoatu: ['Thêm từ cấm', 'Anh đưa em một từ hoặc cụm từ cần chặn nha. Ví dụ: mời vay nhanh'],

@@ -6,15 +6,54 @@ import { normalizeKeyword } from './group-utilities';
 export const KEYWORD_IPA = '\u0000ipa';
 export const KEYWORD_RULES = '\u0000rules';
 
-function keywordIntent(phrase: string): string {
-    return normalizeKeyword(phrase)
+function replyText(text: string): string {
+    return normalizeKeyword(text.normalize('NFKC').replaceAll('_', ' '));
+}
+
+function withoutAccents(text: string): string {
+    return text
         .normalize('NFD')
         .replace(/\p{M}+/gu, '')
         .replace(/đ/g, 'd');
 }
 
+function hasNearbyWords(words: string[], phrase: string[]): boolean {
+    if (phrase.length < 2) return false;
+    return words.some((word, start) => {
+        if (word !== phrase[0]) return false;
+        // Allow up to two extra words inside the phrase, e.g. “xin file IPA”.
+        const end = Math.min(words.length, start + phrase.length + 2);
+        let position = start + 1;
+        for (const part of phrase.slice(1)) {
+            while (position < end && words[position] !== part) position++;
+            if (position === end) return false;
+            position++;
+        }
+        return true;
+    });
+}
+
+export function matchingReplyKeyword(text: string, keys: string[], prefix: string): string | undefined {
+    const normalized = replyText(text);
+    if (!normalized) return undefined;
+    const sentence = ` ${normalized} `;
+    const candidates = keys
+        .map(key => ({ key, phrase: replyText(key.slice(prefix.length)) }))
+        .filter(({ phrase }) => phrase.length > 0);
+    // Prefer exact wording, then accent-insensitive phrases, then short gaps between words.
+    const exact = candidates.find(({ phrase }) => sentence.includes(` ${phrase} `));
+    if (exact) return exact.key;
+    const plain = withoutAccents(normalized);
+    const foldedSentence = ` ${plain} `;
+    const folded = candidates.map(({ key, phrase }) => ({ key, phrase: withoutAccents(phrase) }));
+    const contiguous = folded.find(({ phrase }) => foldedSentence.includes(` ${phrase} `));
+    if (contiguous) return contiguous.key;
+    const words = plain.split(' ');
+    return folded.find(({ phrase }) => hasNearbyWords(words, phrase.split(' ')))?.key;
+}
+
 export async function automaticKeywordResponse(phrase: string): Promise<string> {
-    const intent = keywordIntent(phrase);
+    const intent = withoutAccents(replyText(phrase));
     if (/\bipa\b|\b(?:xin|lay|gui|cho|tai|kho) file\b/.test(intent)) return KEYWORD_IPA;
     if (/\b(?:noi quy|luat nhom|quy dinh nhom)\b/.test(intent)) return KEYWORD_RULES;
     if (/^(?:chao(?: ca nha| nhom| bot| em| anh)?|xin chao|hello|hi)$/.test(intent)) {

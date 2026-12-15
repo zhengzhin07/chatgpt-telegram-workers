@@ -17,7 +17,7 @@ import {
     type ModerationEntry,
 } from './group-utilities';
 import { SHARE_DO_CHUA_ID, SHARE_DO_CHUA_RULES } from './share-do-chua-rules';
-import { automaticKeywordResponse, KEYWORD_IPA, KEYWORD_RULES } from './keyword-response';
+import { automaticKeywordResponse, KEYWORD_IPA, KEYWORD_RULES, matchingReplyKeyword } from './keyword-response';
 import {
     connectGroup,
     GROUP_CONNECTION_COMMAND,
@@ -612,7 +612,7 @@ export async function handleGroupManagement(
                         }
                     }
                 }
-                const key = replyWords.find(entry => normal.includes(` ${entry.slice(keywordPrefix.length)} `));
+                const key = matchingReplyKeyword(text, replyWords, keywordPrefix);
                 const reply = key && (await ENV.DATABASE.get(key));
                 if (reply === KEYWORD_IPA) {
                     return (
