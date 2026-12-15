@@ -11,6 +11,7 @@ const PAGE = `https://www.tiktok.com/@creator/video/${ID}`;
 const SHORT = 'https://vt.tiktok.com/example/';
 const CDN = 'https://v16-webapp-prime.tiktok.com/video.mp4';
 const BACKUP = `https://www.tikwm.com/api/?url=${encodeURIComponent(PAGE)}`;
+const BACKUP_POST = 'https://www.tikwm.com/api/';
 const BACKUP_CDN = 'https://api16-normal-useast5.tiktokv.us/video/play';
 const BACKUP_MEDIA = 'https://v45-lite.tiktokcdn-us.com/video.mp4';
 const GROUP: Telegram.Chat = { id: -1001441, type: 'supergroup', title: 'Nhóm thử' };
@@ -39,13 +40,19 @@ function page(overrides: Record<string, unknown> = {}, downloadAddr = CDN) {
     );
 }
 
-function fixture(web: (url: string) => Response, videoAccepted = true, documentAccepted = true) {
+function fixture(web: (url: string, options: RequestInit) => Response, videoAccepted = true, documentAccepted = true) {
+    const cached = new Map<string, string>();
     ENV.merge({
         TELEGRAM_TOKEN: TOKEN,
         ADMIN_ID: OWNER,
         DATABASE: {
             async get(key: string) {
-                return key === GLOBAL_CONFIG_KEY ? JSON.stringify({ settings: { allowAllUsers: true } }) : null;
+                return key === GLOBAL_CONFIG_KEY
+                    ? JSON.stringify({ settings: { allowAllUsers: true } })
+                    : (cached.get(key) ?? null);
+            },
+            async put(key: string, value: string) {
+                cached.set(key, value);
             },
             async list() {
                 return { list_complete: true, keys: [] };
@@ -71,7 +78,7 @@ function fixture(web: (url: string) => Response, videoAccepted = true, documentA
         }
         requests.push(url);
         expect(opts.redirect).toBe('manual');
-        return web(url);
+        return web(url, opts);
     });
     return {
         requests,
@@ -336,13 +343,13 @@ it('tries another official download after a partial response and strips pasted s
 });
 
 it('retries a transient backup outage but skips videos with downloads explicitly disabled', async () => {
-    let attempts = 0;
-    const bot = fixture(url => {
+    const bot = fixture((url, request) => {
         if (url === PAGE) return page();
         if (url === CDN) return new Response(null, { status: 403 });
-        if (url === BACKUP) {
-            attempts++;
-            if (attempts === 1) return new Response(null, { status: 503 });
+        if (url === BACKUP) return new Response(null, { status: 503 });
+        if (url === BACKUP_POST) {
+            expect(request.method).toBe('POST');
+            expect(String(request.body)).toBe(new URLSearchParams({ url: PAGE }).toString());
             return Response.json({ code: 0, data: { id: ID, wmplay: BACKUP_CDN } });
         }
         expect(url).toBe(BACKUP_CDN);
@@ -351,11 +358,40 @@ it('retries a transient backup outage but skips videos with downloads explicitly
         });
     });
     await bot.send(PAGE);
-    expect(bot.requests).toEqual([PAGE, CDN, BACKUP, BACKUP, BACKUP_CDN]);
+    expect(bot.requests).toEqual([PAGE, CDN, BACKUP, BACKUP_POST, BACKUP_CDN]);
     expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo', 'deleteMessage']);
 
     const restricted = fixture(() => page({ item_control: { can_repost: true, can_download: false } }));
     await restricted.send(PAGE);
     expect(restricted.requests).toEqual([PAGE]);
     expect(restricted.telegram.map(call => call.method)).toEqual(['sendMessage']);
+});
+
+it('recovers an application-level backup lookup error and reuses the retrieved public MP4', async () => {
+    let restricted = false;
+    const bot = fixture((url, request) => {
+        if (url === SHORT) return new Response(null, { status: 301, headers: { Location: PAGE } });
+        if (url === PAGE) return page({ privateItem: restricted });
+        if (url === CDN) return new Response(null, { status: 403 });
+        if (url === BACKUP) return Response.json({ code: -1, msg: 'Video lookup error' });
+        if (url === BACKUP_POST) {
+            expect(String(request.body)).toBe(new URLSearchParams({ url: SHORT }).toString());
+            return Response.json({ code: 0, data: { id: ID, wmplay: BACKUP_CDN } });
+        }
+        expect(url).toBe(BACKUP_CDN);
+        return new Response(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), {
+            headers: { 'Content-Type': 'video/mp4' },
+        });
+    });
+    await bot.send(SHORT);
+    expect(bot.requests).toEqual([SHORT, PAGE, CDN, BACKUP, BACKUP_POST, BACKUP_CDN]);
+    bot.requests.length = 0;
+    bot.telegram.length = 0;
+    await bot.send(SHORT);
+    expect(bot.requests).toEqual([SHORT, PAGE]);
+    expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo', 'deleteMessage']);
+    restricted = true;
+    bot.telegram.length = 0;
+    await bot.send(SHORT);
+    expect(bot.telegram.map(call => call.method)).toEqual(['sendMessage']);
 });

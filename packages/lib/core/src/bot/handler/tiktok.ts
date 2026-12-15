@@ -9,6 +9,8 @@ const BACKUP_ORIGIN = 'https://www.tikwm.com';
 const PAGE_LIMIT = 3 * 1024 * 1024;
 const VIDEO_LIMIT_MB = 45;
 const VIDEO_LIMIT = VIDEO_LIMIT_MB * 1024 * 1024;
+const VIDEO_CACHE_LIMIT = 6 * 1024 * 1024;
+const VIDEO_CACHE_TTL = 7 * 24 * 60 * 60;
 const GROUP_REPLY_LIFETIME_MS = 60_000;
 const VIDEO_PATH = /^\/@([\w.]{1,50})\/video\/(\d{15,25})\/?$/;
 const PAGE_HOSTS = new Set(['www.tiktok.com', 'tiktok.com', 'm.tiktok.com']);
@@ -39,6 +41,7 @@ class SourceUnavailable extends Error {
         super('TikTok source unavailable');
     }
 }
+class BackupLookupFailed extends Error {}
 type TikTokTrace = (stage: string, data: Record<string, unknown>) => void;
 
 function traceFailure(trace: TikTokTrace | undefined, stage: string, error: unknown) {
@@ -243,31 +246,49 @@ async function download(
     return video;
 }
 
-async function downloadBackupVideo(id: string, pageUrl: URL, signal: AbortSignal, trace?: TikTokTrace): Promise<File> {
+async function downloadBackupVideo(
+    id: string,
+    pageUrl: URL,
+    entry: URL,
+    signal: AbortSignal,
+    method: 'GET' | 'POST',
+    trace?: TikTokTrace,
+): Promise<File> {
     const endpoint = new URL('/api/', BACKUP_ORIGIN);
-    endpoint.searchParams.set('url', pageUrl.href);
+    if (method === 'GET') endpoint.searchParams.set('url', pageUrl.href);
     const response = await fetch(endpoint.href, {
+        method,
+        body: method === 'POST' ? new URLSearchParams({ url: entry.href }) : undefined,
         headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
         redirect: 'manual',
         signal: AbortSignal.any([signal, AbortSignal.timeout(6000)]),
     });
-    trace?.('backup-api', { status: response.status, type: response.headers.get('Content-Type') });
+    trace?.('backup-api', { method, status: response.status, type: response.headers.get('Content-Type') });
     if (!response.ok) {
         await response.body?.cancel();
         throw new SourceUnavailable(response.status);
     }
     const result = JSON.parse(await new Blob(await readLimited(response, 128 * 1024)).text()) as {
         code?: number;
+        msg?: string;
         data?: { id?: string; wmplay?: string; wm_size?: number };
     };
     const published = typeof result.data?.wmplay === 'string' ? URL.parse(result.data.wmplay, BACKUP_ORIGIN) : null;
+    const unavailable =
+        typeof result.msg === 'string' &&
+        /private|deleted|copyright|permission|forbidden|protected|rate limit/i.test(result.msg);
+    const lookupError =
+        typeof result.msg === 'string' && /pars|invalid|temporar|fail|try again|server/i.test(result.msg);
     trace?.('backup-result', {
         code: Number(result.code),
         matchingId: result.data?.id === id,
         mediaHost: published?.hostname,
         allowed: published ? backupMedia(published) : false,
         bytes: Number(result.data?.wm_size),
+        unavailable,
+        lookupError,
     });
+    if (result.code === -1 && !unavailable) throw new BackupLookupFailed();
     if (result.code !== 0 || result.data?.id !== id || typeof result.data.wmplay !== 'string' || !result.data.wmplay) {
         throw new Error('No matching watermarked video at the backup provider');
     }
@@ -294,15 +315,39 @@ function officialDownloads(post: TikTokPost): URL[] {
 
 function temporaryFailure(error: unknown): boolean {
     if (error instanceof SourceUnavailable) {
-        return error.status === 408 || error.status === 429 || (error.status !== undefined && error.status >= 500);
+        return error.status === 408 || error.status === 405 || (error.status !== undefined && error.status >= 500);
     }
-    return error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError');
+    return (
+        error instanceof BackupLookupFailed ||
+        error instanceof TypeError ||
+        (error instanceof DOMException && error.name === 'TimeoutError')
+    );
+}
+
+async function cachedTikTokVideo(id: string): Promise<File | undefined> {
+    const value = await ENV.DATABASE.get(`tiktok:mp4:${id}`).catch(() => null);
+    if (typeof value !== 'string') return undefined;
+    try {
+        if (value.length > (VIDEO_CACHE_LIMIT / 3) * 4) return undefined;
+        const bytes = Uint8Array.fromBase64(value);
+        if (new TextDecoder().decode(bytes.subarray(4, 8)) !== 'ftyp') return undefined;
+        return new File([bytes], `tiktok-${id}.mp4`, { type: 'video/mp4' });
+    } catch {
+        return undefined;
+    }
+}
+
+async function cacheTikTokVideo(id: string, file: File): Promise<void> {
+    if (file.size > VIDEO_CACHE_LIMIT) return;
+    const data = new Uint8Array(await file.arrayBuffer()).toBase64();
+    await ENV.DATABASE.put(`tiktok:mp4:${id}`, data, { expirationTtl: VIDEO_CACHE_TTL }).catch(() => undefined);
 }
 
 async function downloadPublicVideo(
     post: TikTokPost,
     id: string,
     pageUrl: URL,
+    entry: URL,
     trace?: TikTokTrace,
 ): Promise<File | undefined> {
     trace?.('eligibility', {
@@ -317,6 +362,11 @@ async function downloadPublicVideo(
     const official = officialDownloads(post);
     if (!official.length && post.item_control?.can_repost !== true) return undefined;
 
+    const cached = await cachedTikTokVideo(id);
+    if (cached) {
+        trace?.('recent-video', { size: cached.size });
+        return cached;
+    }
     const signal = AbortSignal.timeout(22_000);
     const officialSignal = AbortSignal.any([signal, AbortSignal.timeout(7500)]);
     let tooLarge = false;
@@ -329,9 +379,10 @@ async function downloadPublicVideo(
             tooLarge ||= error instanceof FileTooLarge;
         }
     }
-    for (let attempt = 0; attempt < 2 && !signal.aborted; attempt++) {
+    for (const method of ['GET', 'POST'] as const) {
+        if (signal.aborted) break;
         try {
-            return await downloadBackupVideo(id, pageUrl, signal, trace);
+            return await downloadBackupVideo(id, pageUrl, entry, signal, method, trace);
         } catch (error) {
             traceFailure(trace, 'backup-failed', error);
             tooLarge ||= error instanceof FileTooLarge;
@@ -342,7 +393,7 @@ async function downloadPublicVideo(
     return undefined;
 }
 
-export async function traceTikTokSource(input: string) {
+export async function traceTikTokSource(input: string, media?: string) {
     const stages: { stage: string; data: Record<string, unknown> }[] = [];
     const trace: TikTokTrace = (stage, data) => stages.push({ stage, data });
     try {
@@ -359,7 +410,22 @@ export async function traceTikTokSource(input: string) {
         const html = await new Blob(await readLimited(response, PAGE_LIMIT)).text();
         const post = match && readPost(html, match[2]);
         trace('page', { status: response.status, hasPost: !!post });
-        const file = post && match && (await downloadPublicVideo(post, match[2], url, trace));
+        let file = post && match && (await downloadPublicVideo(post, match[2], url, entry, trace));
+        if (
+            !file &&
+            post &&
+            match &&
+            post.downloadEnabled !== false &&
+            post.item_control?.can_download !== false &&
+            (officialDownloads(post).length || post.item_control?.can_repost === true) &&
+            media
+        ) {
+            const published = URL.parse(media);
+            if (published && backupMedia(published)) {
+                file = await download(published, match[2], url, AbortSignal.timeout(12_000), backupMedia, trace);
+                await cacheTikTokVideo(match[2], file);
+            }
+        }
         return { stages, size: file ? file.size : 0 };
     } catch (error) {
         traceFailure(trace, 'request-failed', error);
@@ -419,7 +485,7 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
                 source = new URL(`/@${author}/video/${id}`, ORIGIN);
             }
             if (!video && !attachedDocument && post) {
-                video = await downloadPublicVideo(post, id, source);
+                video = await downloadPublicVideo(post, id, source, entry);
             }
         } else {
             await response.body?.cancel();
@@ -441,6 +507,8 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
             result = await sendDocument(video);
         }
         if (result && (await telegramOK(result))) {
+            const id = VIDEO_PATH.exec(source.pathname)?.[2];
+            if (video instanceof File && id) await cacheTikTokVideo(id, video).catch(() => undefined);
             if (replaceLink) await context.removeOwnerGroupInput();
             return result;
         }
