@@ -13,7 +13,7 @@ const OWNER_MEMBER = 'Anh gửi @username, ID hoặc tên em đã nhận diện 
 const prompts = {
     tukhoa: [
         'Thêm từ khóa',
-        'Anh gửi từ khóa và câu em sẽ trả lời, ngăn bằng dấu | nha.\nVí dụ: xin ipa | Anh ghé kho IPA của em nhé, ne~',
+        'Anh gửi cụm từ thôi nha. Ví dụ: xin ipa\nEm tự chọn cách trả lời. Với “xin ipa”, em mở kho ngay trong nhóm, yo~',
     ],
     xoatukhoa: ['Xóa từ khóa', 'Anh gửi từ khóa cần gỡ, em sẽ thôi trả lời câu đó nha.'],
     khoatu: ['Thêm từ cấm', 'Anh đưa em một từ hoặc cụm từ cần chặn nha. Ví dụ: mời vay nhanh'],
@@ -43,7 +43,7 @@ const prompts = {
 type Prompt = keyof typeof prompts;
 
 const sections = {
-    keywords: ['💬 Từ khóa', 'Anh dạy em câu nào thì em nhắc lại đúng câu đó khi nhóm gọi từ khóa, ne~'],
+    keywords: ['💬 Từ khóa', 'Anh nhập cụm từ hay dùng trong nhóm, em tự lo phần trả lời, ne~'],
     blocked: ['🚫 Từ cấm', 'Anh muốn thêm từ mới hay cho một từ ra khỏi danh sách cấm nè?'],
     rules: ['📜 Nội quy', 'Anh xem lại nội quy hay gửi bản mới cho em cất nè?'],
     welcome: ['🌸 Lời chào', 'Em chuẩn bị lễ đón thành viên mới đây. Anh muốn em nói gì nào?'],

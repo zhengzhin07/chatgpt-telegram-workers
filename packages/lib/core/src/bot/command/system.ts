@@ -92,7 +92,7 @@ export class HelpCommandHandler implements CommandHandler {
                 '🛡 Anh chạm ô Quản trị nhóm ở dưới là em mở bảng cho anh, ne~',
                 '/ketnoinhom — Xem nhóm đang kết nối hoặc đổi nhóm',
                 '/quanlynhom — Xem các lệnh quản trị',
-                '/tukhoa <từ khóa> | <câu trả lời> — Thêm câu trả lời tự động',
+                '/tukhoa xin ipa — Chỉ gửi cụm từ, em tự mở kho khi có người nhắn “xin ipa”',
                 '/khoatu <từ hoặc cụm từ> — Thêm từ cấm',
                 '/duyetlink — Mở hàng chờ duyệt link',
                 '',

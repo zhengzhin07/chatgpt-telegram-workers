@@ -5,6 +5,7 @@ import type { MessageSender, TelegramBotAPI } from '@chatgpt-telegram-workers/te
 import { isOwnerGroupMessage, isOwnerPrivateChat } from '../auth';
 import { GROUP_PANEL_BUTTON } from '../group-panel-button';
 import { groupMemberProfile, normalizeMemberName, type GroupMemberDirectory } from '../group-member-directory';
+import { openIpaLibrary } from '../ipa-library';
 import { DEFAULT_BLOCKED_WORDS, groupSafetyCommand, inspectGroupMessage } from './group-safety';
 import {
     chatMember,
@@ -16,6 +17,7 @@ import {
     type ModerationEntry,
 } from './group-utilities';
 import { SHARE_DO_CHUA_ID, SHARE_DO_CHUA_RULES } from './share-do-chua-rules';
+import { automaticKeywordResponse, KEYWORD_IPA, KEYWORD_RULES } from './keyword-response';
 import {
     connectGroup,
     GROUP_CONNECTION_COMMAND,
@@ -36,7 +38,7 @@ export const GROUP_COMMAND_DESCRIPTIONS = {
     quanlynhom: 'Bật hoặc tắt quản lý nhóm',
     datnoiquy: 'Đặt nội quy nhóm',
     datchao: 'Đặt lời chào thành viên mới',
-    tukhoa: 'Thêm câu trả lời theo từ khóa',
+    tukhoa: 'Thêm từ khóa, bot tự chọn cách trả lời',
     xoatukhoa: 'Xóa câu trả lời theo từ khóa',
     canhcao: 'Cảnh cáo thành viên',
     mute: 'Hạn chế quyền nhắn của thành viên',
@@ -84,7 +86,7 @@ function groupManagementHelp(remote: boolean): string {
         '/quanlynhom bat — Bật lọc và lời chào tự động',
         '/datnoiquy <nội dung> — Đặt nội quy',
         '/datchao <lời chào> — Có thể dùng {ten}, {nhom}. Gửi /datchao tat để tắt.',
-        '/tukhoa <từ khóa> | <câu trả lời> — Đặt câu trả lời tự động',
+        '/tukhoa xin ipa — Mở kho khi có người nhắn “xin ipa”. Có thể thêm | <câu trả lời riêng>.',
         '/xoatukhoa <từ khóa> — Xóa câu trả lời tự động',
         '/khoatu <từ khóa> và /mokoatu <từ khóa> — Quản lý từ bị chặn',
         '/tucam — Xem từ đang bị chặn',
@@ -528,8 +530,14 @@ export async function handleGroupManagement(
         const showRulesOnJoin = group.id === SHARE_DO_CHUA_ID;
         const rulesKey = `${prefix}${showRulesOnJoin ? 'rules:ipa-free' : 'rules'}`;
         const welcomeKey = `${prefix}${showRulesOnJoin ? 'welcome:anime' : 'welcome'}`;
+        const keywordSetting = `${prefix}keywords-enabled`;
         const setting = await ENV.DATABASE.get(`${prefix}enabled`);
         const enabled = setting === '1';
+        const rulesText = async (): Promise<string> =>
+            (await ENV.DATABASE.get(rulesKey)) ||
+            (showRulesOnJoin
+                ? SHARE_DO_CHUA_RULES
+                : `${RULES_SAMPLE}${enabled ? '' : '\n\nQuản trị viên có thể /datnoiquy để đặt nội quy riêng và /quanlynhom bat để bật tính năng trong nhóm.'}`);
         const safetyEnabled = showRulesOnJoin && setting !== '0' && !!context.groupSafetyStore;
         if (!remote && safetyEnabled && text) {
             const [blockedWords, exceptions] = await Promise.all([
@@ -571,14 +579,15 @@ export async function handleGroupManagement(
             if (!(await telegramOK(greeting))) {
                 return greeting;
             }
-            const rules = (await ENV.DATABASE.get(rulesKey)) || SHARE_DO_CHUA_RULES;
-            return sender.sendRawMessage({ ...destination, text: rules });
+            return sender.sendRawMessage({ ...destination, text: await rulesText() });
         }
-        if (!enabled && !command) {
-            return null;
-        }
+        const keywordsEnabled =
+            enabled ||
+            (setting !== '0' &&
+                (!command || command === 'quanlynhom' || command === 'tukhoa') &&
+                (await ENV.DATABASE.get(keywordSetting)) === '1');
         if (!command) {
-            if (message.from?.is_bot || message.sender_chat) {
+            if (!keywordsEnabled || message.from?.is_bot || message.sender_chat) {
                 return null;
             }
             const normal = ` ${normalizeKeyword(text)} `;
@@ -586,7 +595,7 @@ export async function handleGroupManagement(
                 const blockedPrefix = `${prefix}blocked:`;
                 const keywordPrefix = `${prefix}keyword:`;
                 const [blockedWords, replyWords] = await Promise.all([
-                    safetyEnabled ? [] : keywordKeys(blockedPrefix),
+                    enabled && !safetyEnabled ? keywordKeys(blockedPrefix) : [],
                     keywordKeys(keywordPrefix),
                 ]);
                 const blocked = blockedWords.find(key => normal.includes(` ${key.slice(blockedPrefix.length)} `));
@@ -605,6 +614,15 @@ export async function handleGroupManagement(
                 }
                 const key = replyWords.find(entry => normal.includes(` ${entry.slice(keywordPrefix.length)} `));
                 const reply = key && (await ENV.DATABASE.get(key));
+                if (reply === KEYWORD_IPA) {
+                    return (
+                        (await openIpaLibrary(message, context)) ??
+                        sender.sendPlainText('Kho IPA chưa mở cho nhóm này. Anh nhờ admin kiểm tra giúp em nha.')
+                    );
+                }
+                if (reply === KEYWORD_RULES) {
+                    return sender.sendPlainText(await rulesText());
+                }
                 if (reply) {
                     return sender.sendPlainText(reply);
                 }
@@ -612,13 +630,7 @@ export async function handleGroupManagement(
             return null;
         }
         if (command === 'noiquy') {
-            const rules = await ENV.DATABASE.get(rulesKey);
-            return sender.sendPlainText(
-                rules ||
-                    (showRulesOnJoin
-                        ? SHARE_DO_CHUA_RULES
-                        : `${RULES_SAMPLE}${enabled ? '' : '\n\nQuản trị viên có thể /datnoiquy để đặt nội quy riêng và /quanlynhom bat để bật tính năng trong nhóm.'}`),
-            );
+            return sender.sendPlainText(await rulesText());
         }
         if (command === 'quanlynhom' && !args) {
             const remoteHelp = remote
@@ -628,7 +640,7 @@ export async function handleGroupManagement(
                       '',
                   ].join('\n')
                 : '';
-            const status = `Lọc tự động đang ${enabled || safetyEnabled ? 'bật' : 'tắt'}. Trả lời theo từ khóa đang ${enabled ? 'bật' : 'tắt'}. Lời chào tự động đang ${welcomeEnabled ? 'bật' : 'tắt'}.`;
+            const status = `Lọc tự động đang ${enabled || safetyEnabled ? 'bật' : 'tắt'}. Trả lời theo từ khóa đang ${keywordsEnabled ? 'bật' : 'tắt'}. Lời chào tự động đang ${welcomeEnabled ? 'bật' : 'tắt'}.`;
             if (remote) {
                 return sender.sendRawMessage({
                     chat_id: message.chat.id,
@@ -754,11 +766,7 @@ export async function handleGroupManagement(
                     );
                 }
                 if (args === 'tat') {
-                    if (showRulesOnJoin) {
-                        await ENV.DATABASE.put(`${prefix}enabled`, '0');
-                    } else {
-                        await ENV.DATABASE.delete(`${prefix}enabled`);
-                    }
+                    await ENV.DATABASE.put(`${prefix}enabled`, '0');
                     return sender.sendPlainText('Em cho bộ lọc, từ khóa và lời chào nghỉ một lát nha, ne~');
                 }
                 return sender.sendPlainText('Dùng /quanlynhom bat hoặc /quanlynhom tat.');
@@ -781,21 +789,44 @@ export async function handleGroupManagement(
             case 'xoatukhoa': {
                 const separator = args.indexOf('|');
                 const add = command === 'tukhoa';
-                const keyword = normalizeKeyword(add ? args.slice(0, Math.max(0, separator)) : args);
-                const reply = add && separator !== -1 ? args.slice(separator + 1).trim() : '';
-                if (!keyword || keyword.length > 60 || (add && (!reply || reply.length > 1500))) {
+                const custom = add && separator !== -1;
+                const phrase = (custom ? args.slice(0, separator) : args)
+                    .replace(/^từ (?:khóa|khoá)\s*:\s*/i, '')
+                    .trim();
+                const keyword = normalizeKeyword(phrase);
+                const reply = custom ? args.slice(separator + 1).trim() : '';
+                if (
+                    !keyword ||
+                    phrase.length > 60 ||
+                    (custom && (!reply || reply.length > 1500 || reply.includes('\u0000')))
+                ) {
                     return sender.sendPlainText(
-                        add ? 'Dùng /tukhoa từ khóa | câu trả lời.' : 'Dùng /xoatukhoa từ khóa.',
+                        add
+                            ? 'Anh chỉ cần gửi /tukhoa xin ipa, em tự chọn cách trả lời nha. Cụm từ dài tối đa 60 ký tự.'
+                            : 'Anh dùng /xoatukhoa kèm từ khóa cần gỡ nha.',
                     );
                 }
                 const keywordPrefix = `${prefix}keyword:`;
                 const key = `${keywordPrefix}${keyword}`;
                 if (add) {
-                    await ENV.DATABASE.put(key, reply);
+                    const response = custom ? reply : await automaticKeywordResponse(phrase);
+                    // Enable replies independently of welcome messages and word filtering.
+                    if (!keywordsEnabled && setting !== '0') await ENV.DATABASE.put(keywordSetting, '1');
+                    await ENV.DATABASE.put(key, response);
                     keywordCache.delete(keywordPrefix);
-                    return sender.sendPlainText(
-                        `💬 Em nhớ câu trả lời cho “${keyword}” rồi, yatta!${enabled ? '' : panel ? ' Anh bấm Cài đặt nhóm → Bật quản lý để em bắt đầu trả lời nha.' : ' Gõ /quanlynhom bat để bật trả lời theo từ khóa nha.'}`,
-                    );
+                    const preview =
+                        response === KEYWORD_IPA
+                            ? 'Khi có người nhắn vậy, em mở kho IPA ngay trong nhóm nha.'
+                            : response === KEYWORD_RULES
+                              ? 'Khi có người nhắn vậy, em gửi nội quy đang dùng của nhóm nha.'
+                              : `Em sẽ trả lời\n${response}`;
+                    const paused =
+                        setting === '0'
+                            ? panel
+                                ? '\nTừ khóa đang tắt. Anh bấm Cài đặt nhóm → Bật quản lý để dùng nha.'
+                                : '\nTừ khóa đang tắt. Anh gõ /quanlynhom bat để dùng nha.'
+                            : '';
+                    return sender.sendPlainText(`💬 Em nhớ “${keyword}” rồi, yatta!\n${preview}${paused}`);
                 }
                 await ENV.DATABASE.delete(key);
                 keywordCache.delete(keywordPrefix);

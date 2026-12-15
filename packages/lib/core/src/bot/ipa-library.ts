@@ -115,6 +115,11 @@ async function sendLibraryList(context: WorkerContext, chatId: number, thread?: 
     });
 }
 
+export async function openIpaLibrary(message: Telegram.Message, context: WorkerContext): Promise<Response | null> {
+    if (!libraryAvailable(message.chat)) return null;
+    return sendLibraryList(context, message.chat.id, message.message_thread_id);
+}
+
 function searchable(value: string): string {
     return value
         .toLowerCase()
@@ -258,7 +263,7 @@ export async function handleIpaLibrary(update: Telegram.Update, context: WorkerC
                 return new Response(null);
             }
             if (groupCommand[1].toLowerCase() === 'ipa') {
-                return await sendLibraryList(context, message.chat.id, message.message_thread_id);
+                return await openIpaLibrary(message, context);
             }
             return await sender.sendRawMessage({
                 chat_id: message.chat.id,

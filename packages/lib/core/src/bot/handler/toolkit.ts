@@ -10,6 +10,7 @@ const privacy = [
     'Trong nhóm, em nhớ tên và ID của thành viên đã thấy để admin chọn đúng người.',
     'Ở nhóm Share đồ chùa, em lưu số lần vi phạm từ cấm. Link chờ admin duyệt có hạn 48 giờ.',
     'Khi nhắn với AI trong chat riêng, nội dung hội thoại được chuyển đến mô hình đã cấu hình. Dùng /new để xóa lịch sử bot lưu cho chat hiện tại.',
+    'Khi admin thêm từ khóa cần AI soạn câu trả lời, em chỉ gửi cụm từ đã nhập đến mô hình một lần để soạn và lưu câu trả lời.',
     'Kho IPA lưu tên tệp và mã tệp Telegram. Nhóm có thể lưu từ cấm, nội quy và số lần cảnh cáo. Nhật ký quản trị hết hạn sau 7 ngày.',
 ].join('\n\n');
 
