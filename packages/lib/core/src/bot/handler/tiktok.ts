@@ -62,10 +62,6 @@ class BackupRateLimited extends Error {
     }
 }
 
-function probeError(error: unknown) {
-    return error instanceof SourceUnavailable ? (error.status ?? 'redirect') : (error as Error)?.constructor?.name;
-}
-
 function isHttps(url: URL): boolean {
     return url.protocol === 'https:' && !url.username && !url.password && !url.port;
 }
@@ -106,7 +102,6 @@ async function resolveResponse(
     allowed: (url: URL) => URL | null,
     headers: Record<string, string>,
     signal: AbortSignal,
-    trace?: (stage: string, outcome: unknown) => void,
 ): Promise<{ url: URL; response: Response }> {
     let url = allowed(entry);
     for (let step = 0; url && step < 5; step++) {
@@ -120,21 +115,10 @@ async function resolveResponse(
             throw new SourceUnavailable(response.status);
         }
         const next = new URL(location, url);
-        const verified = allowed(next);
-        trace?.('redirect', {
-            status: response.status,
-            from: url.hostname,
-            to: next.hostname,
-            path: next.pathname
-                .split('/')
-                .slice(1, 5)
-                .join('/')
-                .replace(/[\w-]{30,}/g, '[id]'),
-            port: next.port,
-            scheme: next.protocol,
-            allowed: !!verified,
-        });
-        url = verified;
+        if (next.origin === ORIGIN && /^\/404\/?$/.test(next.pathname)) {
+            throw new SourceUnavailable(404);
+        }
+        url = allowed(next);
     }
     throw new SourceUnavailable();
 }
@@ -240,14 +224,12 @@ async function download(
     pageUrl: URL | undefined,
     signal: AbortSignal,
     allowMedia = isVideoCdn,
-    trace?: (stage: string, outcome: unknown) => void,
 ): Promise<File> {
     const { response } = await resolveResponse(
         source,
         url => (allowMedia(url) ? url : null),
         { ...(pageUrl ? { Referer: pageUrl.href } : {}), Accept: 'video/mp4, application/octet-stream' },
         AbortSignal.any([signal, AbortSignal.timeout(8000)]),
-        trace,
     );
     const type = response.headers.get('Content-Type')?.split(';', 1)[0].toLowerCase();
     const range = /^bytes 0-(\d+)\/(\d+)$/.exec(response.headers.get('Content-Range') ?? '');
@@ -312,9 +294,8 @@ async function downloadBackupVideo(
     entry: URL,
     signal: AbortSignal,
     method: 'GET' | 'POST',
-    origin = BACKUP_ORIGIN,
 ): Promise<File> {
-    const endpoint = new URL('/api/', origin);
+    const endpoint = new URL('/api/', BACKUP_ORIGIN);
     if (method === 'GET') endpoint.searchParams.set('url', pageUrl.href);
     const response = await fetch(endpoint.href, {
         method,
@@ -349,7 +330,7 @@ async function downloadBackupVideo(
     if (typeof result.data.wm_size === 'number' && result.data.wm_size > VIDEO_LIMIT) {
         throw new FileTooLarge();
     }
-    return download(new URL(result.data.wmplay, origin), id, pageUrl, signal, backupMedia);
+    return download(new URL(result.data.wmplay, BACKUP_ORIGIN), id, pageUrl, signal, backupMedia);
 }
 
 function officialDownloads(post: TikTokPost): URL[] {
@@ -406,7 +387,6 @@ async function downloadPublicVideo(
     id: string,
     pageUrl: URL,
     entry: URL,
-    trace?: (stage: string, outcome: unknown) => void,
 ): Promise<File | URL | undefined> {
     if (post.downloadEnabled === false || post.item_control?.can_download === false) return undefined;
     const official = officialDownloads(post);
@@ -428,11 +408,8 @@ async function downloadPublicVideo(
     for (const address of official) {
         if (officialSignal.aborted) break;
         try {
-            const file = await download(address, id, pageUrl, officialSignal);
-            trace?.('official', file.size);
-            return file;
+            return await download(address, id, pageUrl, officialSignal);
         } catch (error) {
-            trace?.('official', probeError(error));
             tooLarge ||= error instanceof FileTooLarge;
             if (canFetchFromTelegram && error instanceof SourceUnavailable && error.status === 403) {
                 telegramSource ??= address;
@@ -443,10 +420,8 @@ async function downloadPublicVideo(
         try {
             const relaySignal = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
             const video = await downloadCobaltVideo(id, pageUrl, relaySignal);
-            trace?.('cobalt', video?.size ?? null);
             if (video) return video;
         } catch (error) {
-            trace?.('cobalt', probeError(error));
             tooLarge ||= error instanceof FileTooLarge;
         }
     }
@@ -459,23 +434,19 @@ async function downloadPublicVideo(
     for (const rendition of renditions) {
         if (renditionSignal.aborted) break;
         try {
-            const file = await download(
+            return await download(
                 rendition,
                 id,
                 pageUrl,
                 renditionSignal,
                 url => isTikTokRenditionEndpoint(url) || isVideoCdn(url),
-                trace,
             );
-            trace?.('rendition', file.size);
-            return file;
         } catch (error) {
-            trace?.('rendition', probeError(error));
             tooLarge ||= error instanceof FileTooLarge;
             if (
                 canFetchFromTelegram &&
                 error instanceof SourceUnavailable &&
-                (error.status === undefined || error.status === 403 || error.status === 404)
+                (error.status === 403 || error.status === 404)
             ) {
                 telegramRendition ??= rendition;
             }
@@ -485,11 +456,8 @@ async function downloadPublicVideo(
     let triedAlternate = false;
     for (let attempt = 0; attempt < 3 && !signal.aborted; attempt++) {
         try {
-            const file = await downloadBackupVideo(id, pageUrl, entry, signal, method);
-            trace?.('backup ' + method, file.size);
-            return file;
+            return await downloadBackupVideo(id, pageUrl, entry, signal, method);
         } catch (error) {
-            trace?.('backup ' + method, probeError(error));
             tooLarge ||= error instanceof FileTooLarge;
             if (attempt === 2) break;
             let delay = BACKUP_RETRY_INTERVAL_MS;
@@ -508,61 +476,6 @@ async function downloadPublicVideo(
     if (tooLarge) throw new FileTooLarge();
     // Telegram can fetch the advertised public file itself when the CDN rejects the Worker's request.
     return telegramRendition ?? telegramSource;
-}
-
-export async function probeTikTokDownload(entry: URL, apex = false) {
-    const steps: { stage: string; outcome: unknown }[] = [];
-    try {
-        const { url, response } = await resolveResponse(
-            entry,
-            videoPage,
-            { Accept: 'text/html' },
-            AbortSignal.timeout(8000),
-        );
-        const id = VIDEO_PATH.exec(url.pathname)?.[2];
-        const html = await new Blob(await readLimited(response, PAGE_LIMIT)).text();
-        const post = id ? readPost(html, id) : undefined;
-        if (!id || !post) return { result: 'no public post', steps };
-        const author = post.author?.uniqueId;
-        const page =
-            typeof author === 'string' && /^[\w.]{1,50}$/.test(author)
-                ? new URL(`/@${author}/video/${id}`, ORIGIN)
-                : url;
-        if (apex) {
-            if (
-                post.downloadEnabled === false ||
-                post.item_control?.can_download === false ||
-                post.item_control?.can_repost !== true
-            ) {
-                return { result: 'not eligible', steps };
-            }
-            try {
-                const file = await downloadBackupVideo(
-                    id,
-                    page,
-                    entry,
-                    AbortSignal.timeout(12_000),
-                    'POST',
-                    'https://tikwm.com',
-                );
-                return { result: 'mp4', bytes: file.size, steps };
-            } catch (error) {
-                steps.push({ stage: 'backup apex', outcome: probeError(error) });
-                return { result: 'no media', steps };
-            }
-        }
-        const video = await downloadPublicVideo(post, id, page, entry, (stage, outcome) =>
-            steps.push({ stage, outcome }),
-        );
-        return {
-            result: video instanceof File ? 'mp4' : video instanceof URL ? 'telegram fetch' : 'no media',
-            bytes: video instanceof File ? video.size : 0,
-            steps,
-        };
-    } catch (error) {
-        steps.push({ stage: 'public page', outcome: probeError(error) });
-        return { result: 'error', steps };
-    }
 }
 
 function findTikTokLink(text: string): URL | undefined {
