@@ -1,6 +1,7 @@
 import { createApp, ENV } from '@chatgpt-telegram-workers/core';
 import { botGroupServices } from './bot-group-services';
 import { enablePublicAccessOnce } from './public-access';
+import { retireTikTokCache } from './retire-tiktok-cache';
 
 export { GroupMemberDirectory, GroupReplyExpiry } from './bot-group-services';
 
@@ -20,6 +21,7 @@ let nextMenuCheck = 0;
 async function syncMenuOnStatusPage(env: unknown, host: string): Promise<void> {
     menuSyncActive = true;
     try {
+        await retireTikTokCache(ENV.DATABASE);
         await enablePublicAccessOnce();
         await app.syncCommandMenus(env, host);
     } catch {

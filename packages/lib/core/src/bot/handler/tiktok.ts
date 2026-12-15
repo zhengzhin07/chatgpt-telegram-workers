@@ -9,8 +9,6 @@ const BACKUP_ORIGIN = 'https://www.tikwm.com';
 const PAGE_LIMIT = 3 * 1024 * 1024;
 const VIDEO_LIMIT_MB = 45;
 const VIDEO_LIMIT = VIDEO_LIMIT_MB * 1024 * 1024;
-const VIDEO_CACHE_LIMIT = 6 * 1024 * 1024;
-const VIDEO_CACHE_TTL = 7 * 24 * 60 * 60;
 const GROUP_REPLY_LIFETIME_MS = 60_000;
 const VIDEO_PATH = /^\/@([\w.]{1,50})\/video\/(\d{15,25})\/?$/;
 const PAGE_HOSTS = new Set(['www.tiktok.com', 'tiktok.com', 'm.tiktok.com']);
@@ -293,41 +291,18 @@ function temporaryFailure(error: unknown): boolean {
     );
 }
 
-async function cachedTikTokVideo(id: string): Promise<File | undefined> {
-    const value = await ENV.DATABASE.get(`tiktok:mp4:${id}`).catch(() => null);
-    if (typeof value !== 'string') return undefined;
-    try {
-        if (value.length > (VIDEO_CACHE_LIMIT / 3) * 4) return undefined;
-        const bytes = Uint8Array.fromBase64(value);
-        if (new TextDecoder().decode(bytes.subarray(4, 8)) !== 'ftyp') return undefined;
-        return new File([bytes], `tiktok-${id}.mp4`, { type: 'video/mp4' });
-    } catch {
-        return undefined;
-    }
-}
-
-async function cacheTikTokVideo(id: string, file: File): Promise<void> {
-    if (file.size > VIDEO_CACHE_LIMIT) return;
-    const data = new Uint8Array(await file.arrayBuffer()).toBase64();
-    await ENV.DATABASE.put(`tiktok:mp4:${id}`, data, { expirationTtl: VIDEO_CACHE_TTL }).catch(() => undefined);
-}
-
 async function downloadPublicVideo(post: TikTokPost, id: string, pageUrl: URL, entry: URL): Promise<File | undefined> {
     if (post.downloadEnabled === false || post.item_control?.can_download === false) return undefined;
     const official = officialDownloads(post);
     if (!official.length && post.item_control?.can_repost !== true) return undefined;
 
-    const cached = await cachedTikTokVideo(id);
-    if (cached) return cached;
     const signal = AbortSignal.timeout(22_000);
     const officialSignal = AbortSignal.any([signal, AbortSignal.timeout(7500)]);
     let tooLarge = false;
     for (const address of official) {
         if (officialSignal.aborted) break;
         try {
-            const video = await download(address, id, pageUrl, officialSignal);
-            await cacheTikTokVideo(id, video).catch(() => undefined);
-            return video;
+            return await download(address, id, pageUrl, officialSignal);
         } catch (error) {
             tooLarge ||= error instanceof FileTooLarge;
         }
@@ -335,9 +310,7 @@ async function downloadPublicVideo(post: TikTokPost, id: string, pageUrl: URL, e
     for (const method of ['GET', 'POST'] as const) {
         if (signal.aborted) break;
         try {
-            const video = await downloadBackupVideo(id, pageUrl, entry, signal, method);
-            await cacheTikTokVideo(id, video).catch(() => undefined);
-            return video;
+            return await downloadBackupVideo(id, pageUrl, entry, signal, method);
         } catch (error) {
             tooLarge ||= error instanceof FileTooLarge;
             if (!temporaryFailure(error)) break;

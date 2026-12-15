@@ -41,7 +41,7 @@ function page(overrides: Record<string, unknown> = {}, downloadAddr = CDN) {
 }
 
 function fixture(web: (url: string, options: RequestInit) => Response, videoAccepted = true, documentAccepted = true) {
-    const cached = new Map<string, string>();
+    const storedVideos = new Map<string, string>();
     ENV.merge({
         TELEGRAM_TOKEN: TOKEN,
         ADMIN_ID: OWNER,
@@ -49,10 +49,10 @@ function fixture(web: (url: string, options: RequestInit) => Response, videoAcce
             async get(key: string) {
                 return key === GLOBAL_CONFIG_KEY
                     ? JSON.stringify({ settings: { allowAllUsers: true } })
-                    : (cached.get(key) ?? null);
+                    : (storedVideos.get(key) ?? null);
             },
             async put(key: string, value: string) {
-                cached.set(key, value);
+                storedVideos.set(key, value);
             },
             async list() {
                 return { list_complete: true, keys: [] };
@@ -83,6 +83,7 @@ function fixture(web: (url: string, options: RequestInit) => Response, videoAcce
     return {
         requests,
         telegram,
+        storedVideos,
         async send(
             text: string,
             userId = OWNER,
@@ -367,7 +368,7 @@ it('retries a transient backup outage but skips videos with downloads explicitly
     expect(restricted.telegram.map(call => call.method)).toEqual(['sendMessage']);
 });
 
-it('recovers an application-level backup lookup error and reuses the retrieved public MP4', async () => {
+it('downloads the clip for each send without storing or reading an old MP4 copy', async () => {
     let restricted = false;
     const bot = fixture((url, request) => {
         if (url === SHORT) return new Response(null, { status: 301, headers: { Location: PAGE } });
@@ -383,13 +384,16 @@ it('recovers an application-level backup lookup error and reuses the retrieved p
             headers: { 'Content-Type': 'video/mp4' },
         });
     });
+    const legacyKey = `tiktok:mp4:${ID}`;
+    bot.storedVideos.set(legacyKey, 'AAAAIGZ0eXA=');
     await bot.send(SHORT);
     expect(bot.requests).toEqual([SHORT, PAGE, CDN, BACKUP, BACKUP_POST, BACKUP_CDN]);
     bot.requests.length = 0;
     bot.telegram.length = 0;
     await bot.send(SHORT);
-    expect(bot.requests).toEqual([SHORT, PAGE]);
+    expect(bot.requests).toEqual([SHORT, PAGE, CDN, BACKUP, BACKUP_POST, BACKUP_CDN]);
     expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo', 'deleteMessage']);
+    expect([...bot.storedVideos.entries()]).toEqual([[legacyKey, 'AAAAIGZ0eXA=']]);
     restricted = true;
     bot.telegram.length = 0;
     await bot.send(SHORT);
