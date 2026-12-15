@@ -39,7 +39,7 @@ function page(overrides: Record<string, unknown> = {}, downloadAddr = CDN) {
     );
 }
 
-function fixture(web: (url: string) => Response, videoAccepted = true) {
+function fixture(web: (url: string) => Response, videoAccepted = true, documentAccepted = true) {
     ENV.merge({
         TELEGRAM_TOKEN: TOKEN,
         ADMIN_ID: OWNER,
@@ -64,7 +64,7 @@ function fixture(web: (url: string) => Response, videoAccepted = true) {
                         ? opts.body
                         : (JSON.parse(String(opts.body)) as Record<string, unknown>),
             });
-            if (method === 'sendVideo' && !videoAccepted) {
+            if ((method === 'sendVideo' && !videoAccepted) || (method === 'sendDocument' && !documentAccepted)) {
                 return Response.json({ ok: false }, { status: 400 });
             }
             return Response.json({ ok: true, result: { message_id: 50 } });
@@ -149,18 +149,12 @@ it('resolves a short share link and posts the MP4 with source attribution in the
     expect(form.get('video')).toMatchObject({ name: `tiktok-${ID}.mp4`, type: 'video/mp4' });
     expect(form.get('chat_id')).toBe(String(GROUP.id));
     expect(form.get('message_thread_id')).toBe('3');
-    expect(JSON.parse(String(form.get('reply_parameters')))).toMatchObject({ message_id: 14 });
+    expect(form.get('reply_parameters')).toBeNull();
     const caption = String(form.get('caption'));
-    for (const detail of [
-        'Tác giả thử · @creator',
-        PAGE,
-        'Ngày đăng:',
-        '12 giây',
-        'Nhạc gốc · Jane',
-        'Mô tả gốc: Video thử',
-    ]) {
+    for (const detail of ['Tác giả: Tác giả thử', 'Ngày đăng:', '12 giây', 'Nhạc gốc · Jane', 'Mô tả gốc: Video thử']) {
         expect(caption).toContain(detail);
     }
+    expect(caption).not.toMatch(/https?:|@creator|Link gốc|Trang tác giả/);
     expect(caption.length).toBeLessThanOrEqual(1024);
 });
 
@@ -169,8 +163,9 @@ it('sends attribution without downloading a playback URL if the creator has no p
     await bot.send(PAGE);
     expect(bot.requests).toEqual([PAGE]);
     expect(bot.telegram.map(call => call.method)).toEqual(['sendMessage']);
-    expect(bot.telegram[0]).toMatchObject({ method: 'sendMessage', body: { text: expect.stringContaining(PAGE) } });
-    expect(bot.telegram[0].body).toMatchObject({ text: expect.stringContaining('Tác giả thử · @creator') });
+    expect(bot.telegram[0].body).toMatchObject({ text: expect.stringContaining('Tác giả: Tác giả thử') });
+    expect(bot.telegram[0].body).not.toHaveProperty('reply_parameters');
+    expect(bot.telegram[0].body).toMatchObject({ text: expect.not.stringContaining(PAGE) });
 });
 
 it('posts the watermarked video when the public TikTok download is denied by its first CDN', async () => {
@@ -196,7 +191,7 @@ it('posts the watermarked video when the public TikTok download is denied by its
     await bot.send(PAGE);
     expect(bot.requests).toEqual([PAGE, CDN, BACKUP, BACKUP_CDN, BACKUP_MEDIA]);
     expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo', 'deleteMessage']);
-    expect(String((bot.telegram[0].body as FormData).get('caption'))).toContain(PAGE);
+    expect(String((bot.telegram[0].body as FormData).get('caption'))).not.toContain(PAGE);
 });
 
 it('posts a watermarked video from a short link when TikTok allows reposting but omits its download URL', async () => {
@@ -213,13 +208,13 @@ it('posts a watermarked video from a short link when TikTok allows reposting but
     expect(bot.requests).toEqual([SHORT, PAGE, BACKUP, BACKUP_CDN]);
     expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo', 'deleteMessage']);
     const form = bot.telegram[0].body as FormData;
-    expect(String(form.get('caption'))).toContain(PAGE);
+    expect(String(form.get('caption'))).not.toContain(PAGE);
     expect(form.get('reply_parameters')).toBeNull();
     expect(form.get('message_thread_id')).toBeNull();
     expect(bot.telegram[1].body).toEqual({ chat_id: GROUP.id, message_id: 14 });
 });
 
-it('keeps the original TikTok link when Telegram rejects the video upload', async () => {
+it('sends the downloaded MP4 as a file if Telegram rejects video delivery', async () => {
     const bot = fixture(
         url =>
             url === PAGE
@@ -230,8 +225,28 @@ it('keeps the original TikTok link when Telegram rejects the video upload', asyn
         false,
     );
     await bot.send(PAGE);
-    expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo', 'sendMessage']);
-    expect(bot.telegram.at(-1)?.body).toMatchObject({ reply_parameters: { message_id: 14 } });
+    expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo', 'sendDocument', 'deleteMessage']);
+    const document = bot.telegram[1].body as FormData;
+    expect(document.get('document')).toMatchObject({ name: `tiktok-${ID}.mp4`, type: 'video/mp4' });
+    expect(document.get('reply_parameters')).toBeNull();
+    expect(String(document.get('caption'))).toContain('Tác giả: Tác giả thử');
+});
+
+it('leaves the input in the group if Telegram rejects both delivery methods and omits its quote', async () => {
+    const bot = fixture(
+        url =>
+            url === PAGE
+                ? page()
+                : new Response(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), {
+                      headers: { 'Content-Type': 'video/mp4' },
+                  }),
+        false,
+        false,
+    );
+    await bot.send(PAGE);
+    expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo', 'sendDocument', 'sendMessage']);
+    expect(bot.telegram.at(-1)?.body).not.toHaveProperty('reply_parameters');
+    expect(bot.telegram.at(-1)?.body).toMatchObject({ text: expect.not.stringContaining(PAGE) });
 });
 
 it('does not send another video when the backup provider returns a different video ID', async () => {
@@ -255,7 +270,10 @@ it('can attach source information to a video supplied by the owner when TikTok d
     });
     expect(bot.requests).toEqual([PAGE]);
     expect(bot.telegram).toMatchObject([
-        { method: 'sendVideo', body: { video: 'user-video', caption: expect.stringContaining(PAGE) } },
+        {
+            method: 'sendVideo',
+            body: { video: 'user-video', caption: expect.stringContaining('Tác giả: Tác giả thử') },
+        },
     ]);
 });
 
@@ -281,13 +299,63 @@ it('skips private posts and bounds video size before uploading', async () => {
         url === PAGE
             ? page()
             : new Response('', {
-                  headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(21 * 1024 * 1024) },
+                  headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(46 * 1024 * 1024) },
               }),
     );
     await largeVideo.send(PAGE);
-    expect(largeVideo.requests).toEqual([PAGE, CDN]);
+    expect(largeVideo.requests).toEqual([PAGE, CDN, BACKUP]);
     expect(largeVideo.telegram[0]).toMatchObject({
         method: 'sendMessage',
-        body: { text: expect.stringContaining('20 MB') },
+        body: { text: expect.stringContaining('45 MB') },
     });
+});
+
+it('tries another official download after a partial response and strips pasted source and account links', async () => {
+    const alternate = 'https://v16m.tiktokcdn-us.com/alternate.mp4';
+    const bot = fixture(url => {
+        if (url === PAGE)
+            return page({
+                desc: `Chào mọi người ${PAGE} @creator`,
+                video: { downloadAddrStruct: { UrlList: [CDN, alternate] } },
+            });
+        if (url === CDN)
+            return new Response('partial', {
+                status: 206,
+                headers: { 'Content-Type': 'video/mp4', 'Content-Range': 'bytes 0-6/999' },
+            });
+        expect(url).toBe(alternate);
+        return new Response(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), {
+            headers: { 'Content-Type': 'binary/octet-stream' },
+        });
+    });
+    await bot.send(PAGE);
+    expect(bot.requests).toEqual([PAGE, CDN, alternate]);
+    const caption = String((bot.telegram[0].body as FormData).get('caption'));
+    expect(caption).toContain('Tác giả: Tác giả thử');
+    expect(caption).not.toMatch(/https?:|@creator|Link gốc|Trang tác giả/);
+});
+
+it('retries a transient backup outage but skips videos with downloads explicitly disabled', async () => {
+    let attempts = 0;
+    const bot = fixture(url => {
+        if (url === PAGE) return page();
+        if (url === CDN) return new Response(null, { status: 403 });
+        if (url === BACKUP) {
+            attempts++;
+            if (attempts === 1) return new Response(null, { status: 503 });
+            return Response.json({ code: 0, data: { id: ID, wmplay: BACKUP_CDN } });
+        }
+        expect(url).toBe(BACKUP_CDN);
+        return new Response(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), {
+            headers: { 'Content-Type': 'video/mp4' },
+        });
+    });
+    await bot.send(PAGE);
+    expect(bot.requests).toEqual([PAGE, CDN, BACKUP, BACKUP, BACKUP_CDN]);
+    expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo', 'deleteMessage']);
+
+    const restricted = fixture(() => page({ item_control: { can_repost: true, can_download: false } }));
+    await restricted.send(PAGE);
+    expect(restricted.requests).toEqual([PAGE]);
+    expect(restricted.telegram.map(call => call.method)).toEqual(['sendMessage']);
 });
