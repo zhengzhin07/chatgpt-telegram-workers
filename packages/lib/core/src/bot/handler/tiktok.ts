@@ -12,11 +12,17 @@ const VIDEO_LIMIT = VIDEO_LIMIT_MB * 1024 * 1024;
 const GROUP_REPLY_LIFETIME_MS = 60_000;
 const SOURCE_BUDGET_MS = 22_000;
 const BACKUP_RETRY_INTERVAL_MS = 1_250;
+const MAX_PUBLIC_RENDITIONS = 3;
 const VIDEO_PATH = /^\/@([\w.]{1,50})\/video\/(\d{15,25})\/?$/;
 const PAGE_HOSTS = new Set(['www.tiktok.com', 'tiktok.com', 'm.tiktok.com']);
 const SHORT_HOSTS = new Set(['vm.tiktok.com', 'vt.tiktok.com']);
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const dateFormat = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' });
+
+interface TikTokRendition {
+    UrlList?: unknown;
+    urlList?: unknown;
+}
 
 interface TikTokPost {
     id?: string;
@@ -35,7 +41,8 @@ interface TikTokPost {
         downloadAddr?: unknown;
         download?: unknown;
         downloadAddrStruct?: unknown;
-        PlayAddrStruct?: { UrlList?: unknown; urlList?: unknown };
+        PlayAddrStruct?: TikTokRendition;
+        bitrateInfo?: Array<{ PlayAddr?: TikTokRendition } | null>;
         duration?: number;
     };
     music?: { title?: string; authorName?: string };
@@ -364,14 +371,17 @@ function isTikTokRenditionEndpoint(url: URL): boolean {
     return isHttps(url) && url.origin === ORIGIN && url.pathname === '/aweme/v1/play/';
 }
 
-function publishedRendition(post: TikTokPost): URL | undefined {
-    const addresses = post.video?.PlayAddrStruct?.UrlList ?? post.video?.PlayAddrStruct?.urlList;
-    if (!Array.isArray(addresses)) return undefined;
-    // Use only the exact endpoint advertised in this post, not URL rewrites or generated signatures.
-    return addresses
-        .slice(0, 5)
+function publishedRenditions(post: TikTokPost): URL[] {
+    const bitrates = Array.isArray(post.video?.bitrateInfo) ? post.video.bitrateInfo.slice(0, 6) : [];
+    const addresses = [post.video?.PlayAddrStruct, ...bitrates.map(bitrate => bitrate?.PlayAddr)].flatMap(rendition => {
+        const urls = rendition?.UrlList ?? rendition?.urlList;
+        return Array.isArray(urls) ? urls.slice(0, 5) : [];
+    });
+    // Use only the exact endpoints advertised for this video.
+    return [...new Set(addresses)]
         .map(value => (typeof value === 'string' ? URL.parse(value) : null))
-        .find((url): url is URL => !!url && isTikTokRenditionEndpoint(url));
+        .filter((url): url is URL => !!url && isTikTokRenditionEndpoint(url))
+        .slice(0, MAX_PUBLIC_RENDITIONS);
 }
 
 function temporaryFailure(error: unknown): boolean {
@@ -409,6 +419,7 @@ async function downloadPublicVideo(
     const officialSignal = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
     let tooLarge = false;
     let telegramSource: URL | undefined;
+    let telegramRendition: URL | undefined;
     const canFetchFromTelegram =
         post.item_control?.can_repost !== false &&
         (post.item_control?.can_repost === true ||
@@ -440,17 +451,19 @@ async function downloadPublicVideo(
         }
     }
     // Another rendition is eligible only when this public post publishes a download address.
-    const rendition =
+    const renditions =
         official.length && (post.item_control?.can_repost === true || post.item_control?.can_download === true)
-            ? publishedRendition(post)
-            : undefined;
-    if (rendition && !signal.aborted) {
+            ? publishedRenditions(post)
+            : [];
+    const renditionSignal = AbortSignal.any([signal, AbortSignal.timeout(6_000)]);
+    for (const rendition of renditions) {
+        if (renditionSignal.aborted) break;
         try {
             const file = await download(
                 rendition,
                 id,
                 pageUrl,
-                signal,
+                renditionSignal,
                 url => isTikTokRenditionEndpoint(url) || isVideoCdn(url),
                 trace,
             );
@@ -459,6 +472,13 @@ async function downloadPublicVideo(
         } catch (error) {
             trace?.('rendition', probeError(error));
             tooLarge ||= error instanceof FileTooLarge;
+            if (
+                canFetchFromTelegram &&
+                error instanceof SourceUnavailable &&
+                (error.status === undefined || error.status === 403 || error.status === 404)
+            ) {
+                telegramRendition ??= rendition;
+            }
         }
     }
     let method: 'GET' | 'POST' = VIDEO_PATH.test(entry.pathname) ? 'GET' : 'POST';
@@ -487,7 +507,7 @@ async function downloadPublicVideo(
     }
     if (tooLarge) throw new FileTooLarge();
     // Telegram can fetch the advertised public file itself when the CDN rejects the Worker's request.
-    return telegramSource;
+    return telegramRendition ?? telegramSource;
 }
 
 export async function probeTikTokDownload(entry: URL, apex = false) {

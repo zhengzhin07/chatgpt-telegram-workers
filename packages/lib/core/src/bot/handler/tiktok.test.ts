@@ -15,6 +15,7 @@ const BACKUP_POST = 'https://www.tikwm.com/api/';
 const BACKUP_CDN = 'https://api16-normal-useast5.tiktokv.us/video/play';
 const BACKUP_MEDIA = 'https://v45-lite.tiktokcdn-us.com/video.mp4';
 const PUBLIC_RENDITION = 'https://www.tiktok.com/aweme/v1/play/?video_id=example';
+const SMALLER_RENDITION = 'https://www.tiktok.com/aweme/v1/play/?video_id=smaller';
 const RENDITION_CDN = 'https://v19-web-newkey.tiktokcdn.com/video.mp4';
 const COBALT = 'https://cobalt.example.test/';
 const TUNNEL = `${COBALT}tunnel?token=test`;
@@ -415,6 +416,52 @@ it('uses the published TikTok rendition after a failed download for a public sha
     expect(bot.requests).toEqual([PAGE, CDN, PUBLIC_RENDITION, RENDITION_CDN]);
     expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo', 'deleteMessage']);
     expect(bot.storedVideos.size).toBe(0);
+});
+
+it('uses another advertised rendition when TikTok redirects the first one to its 404 page', async () => {
+    const bot = fixture(url => {
+        if (url === PAGE) {
+            return page({
+                item_control: { can_repost: true },
+                video: {
+                    downloadAddr: CDN,
+                    PlayAddrStruct: { UrlList: [PUBLIC_RENDITION] },
+                    bitrateInfo: [{ PlayAddr: { UrlList: [PUBLIC_RENDITION, SMALLER_RENDITION] } }],
+                },
+            });
+        }
+        if (url === CDN) return new Response(null, { status: 403 });
+        if (url === PUBLIC_RENDITION) return new Response(null, { status: 302, headers: { Location: '/404' } });
+        expect(url).toBe(SMALLER_RENDITION);
+        return new Response(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), {
+            headers: { 'Content-Type': 'video/mp4' },
+        });
+    });
+    await bot.send(PAGE);
+    expect(bot.requests).toEqual([PAGE, CDN, PUBLIC_RENDITION, SMALLER_RENDITION]);
+    expect(bot.telegram.map(call => call.method)).toEqual(['sendVideo', 'deleteMessage']);
+    expect((bot.telegram[0].body as FormData).get('video')).toMatchObject({ type: 'video/mp4' });
+});
+
+it('gives Telegram the advertised playback endpoint if it could not be fetched by the Worker', async () => {
+    const bot = fixture(url => {
+        if (url === PAGE) {
+            return page({
+                item_control: { can_repost: true },
+                video: { downloadAddr: CDN, PlayAddrStruct: { UrlList: [PUBLIC_RENDITION] } },
+            });
+        }
+        if (url === CDN) return new Response(null, { status: 403 });
+        if (url === PUBLIC_RENDITION) return new Response(null, { status: 302, headers: { Location: '/404' } });
+        expect(url).toBe(BACKUP);
+        return Response.json({ code: -2 });
+    });
+    await bot.send(PAGE);
+    expect(bot.requests).toEqual([PAGE, CDN, PUBLIC_RENDITION, BACKUP]);
+    expect(bot.telegram).toMatchObject([
+        { method: 'sendVideo', body: { video: PUBLIC_RENDITION } },
+        { method: 'deleteMessage', body: { chat_id: GROUP.id, message_id: 14 } },
+    ]);
 });
 
 it('reposts an attached video in reply to the original link without re-downloading media', async () => {
