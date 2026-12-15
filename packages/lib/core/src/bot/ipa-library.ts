@@ -6,6 +6,7 @@ import { isGroupChat } from './auth';
 
 const FILE_PREFIX = 'ipa:library:';
 const PAGE_SIZE = 10;
+const IPA_LIST_LIFETIME_MS = 30_000;
 const OPEN_LIBRARY = 'ipa:open';
 const FILE_ACTION = /^ipa:file:([a-f0-9]{32})$/;
 const PAGE_ACTION = /^ipa:page:(\d{1,8})$/;
@@ -101,6 +102,14 @@ async function libraryPage(page: number): Promise<{ text: string; reply_markup: 
     };
 }
 
+async function sendLibraryList(context: WorkerContext, chatId: number, thread?: number): Promise<Response> {
+    return context.apiWithGroupReplyLifetime(IPA_LIST_LIFETIME_MS).sendMessage({
+        chat_id: chatId,
+        message_thread_id: thread,
+        ...(await libraryPage(0)),
+    });
+}
+
 function searchable(value: string): string {
     return value
         .toLowerCase()
@@ -173,11 +182,14 @@ async function handleLibraryButton(query: Telegram.CallbackQuery, context: Worke
         if (fileMatch) {
             return await sendLibraryFile(sender, fileMatch[1], thread);
         }
-        const page = await libraryPage(pageMatch ? Number(pageMatch[1]) : 0);
-        const params = { chat_id: message.chat.id, ...page };
-        return pageMatch
-            ? await api.editMessageText({ ...params, message_id: message.message_id })
-            : await sender.sendRawMessage({ ...params, message_thread_id: thread });
+        if (!pageMatch) {
+            return await sendLibraryList(context, message.chat.id, thread);
+        }
+        return await api.editMessageText({
+            chat_id: message.chat.id,
+            message_id: message.message_id,
+            ...(await libraryPage(Number(pageMatch[1]))),
+        });
     } catch {
         return sender.sendPlainText('Ui, em chưa mở được kho IPA. Anh thử lại xíu nha.');
     }
@@ -222,17 +234,14 @@ export async function handleIpaLibrary(update: Telegram.Update, context: WorkerC
             ) {
                 return new Response(null);
             }
-            const page =
-                groupCommand[1].toLowerCase() === 'start'
-                    ? {
-                          text: `${ENV.CONFIG.settings.startMessage.trim() || 'Chào cả nhóm!'}\n\nMuốn em lấy IPA giúp thì bấm nút bên dưới nha 🌸 Gõ /help để xem em làm được gì nữa.`,
-                          reply_markup: IPA_LIBRARY_KEYBOARD,
-                      }
-                    : await libraryPage(0);
+            if (groupCommand[1].toLowerCase() === 'ipa') {
+                return await sendLibraryList(context, message.chat.id, message.message_thread_id);
+            }
             return await sender.sendRawMessage({
                 chat_id: message.chat.id,
                 message_thread_id: message.message_thread_id,
-                ...page,
+                text: `${ENV.CONFIG.settings.startMessage.trim() || 'Chào cả nhóm!'}\n\nMuốn em lấy IPA giúp thì bấm nút bên dưới nha 🌸 Gõ /help để xem em làm được gì nữa.`,
+                reply_markup: IPA_LIBRARY_KEYBOARD,
             });
         } catch {
             return sender.sendPlainText('Ui, em chưa mở được kho IPA. Anh thử lại xíu nha.');

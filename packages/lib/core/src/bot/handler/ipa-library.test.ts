@@ -95,7 +95,7 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-it('deletes sent group replies and IPA documents after fifteen seconds using their outbound message IDs', async () => {
+it('deletes group IPA lists after thirty seconds and documents after fifteen seconds', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const bot = setup(true);
     const tasks: Promise<unknown>[] = [];
@@ -105,21 +105,28 @@ it('deletes sent group replies and IPA documents after fifteen seconds using the
     expect(tasks).toHaveLength(0);
     const listing = await bot.send(VISITOR, { chat: group, text: '/ipa' }, waitUntil);
     const listId = ((await listing!.json()) as Telegram.ResponseWithMessage).result.message_id;
+    const tappedListing = await bot.tap('ipa:open', VISITOR, group, 12, waitUntil);
+    const tappedListId = ((await tappedListing!.json()) as Telegram.ResponseWithMessage).result.message_id;
     const button = (bot.last()!.params.reply_markup as Telegram.InlineKeyboardMarkup).inline_keyboard[0][0];
     if (!('callback_data' in button) || !button.callback_data) {
         throw new Error('Expected a file callback');
     }
     const receipt = await bot.tap(button.callback_data, VISITOR, group, 12, waitUntil);
     const fileId = ((await receipt!.json()) as Telegram.ResponseWithMessage).result.message_id;
-    expect(tasks).toHaveLength(2);
+    expect(tasks).toHaveLength(3);
     const deletions = () => bot.calls.filter(call => call.method === 'deleteMessage').map(call => call.params);
     await vi.advanceTimersByTimeAsync(14_999);
     expect(deletions()).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
+    expect(deletions()).toEqual([{ chat_id: group.id, message_id: fileId }]);
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(deletions()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
     await Promise.all(tasks);
     expect(deletions()).toEqual([
-        { chat_id: group.id, message_id: listId },
         { chat_id: group.id, message_id: fileId },
+        { chat_id: group.id, message_id: listId },
+        { chat_id: group.id, message_id: tappedListId },
     ]);
 });
 
