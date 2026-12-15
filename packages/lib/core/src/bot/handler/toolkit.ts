@@ -15,7 +15,7 @@ const privacy = [
 function sendId(sender: MessageSender, message: Telegram.Message) {
     const output = ['🪪 Thông tin Telegram', `ID cuộc chat: ${message.chat.id}`];
     if (message.from && !message.sender_chat) {
-        output.push(`ID của bạn: ${message.from.id}`);
+        output.push(`ID của anh: ${message.from.id}`);
     }
     const target = message.reply_to_message;
     if (target) {

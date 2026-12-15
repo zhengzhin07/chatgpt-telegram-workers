@@ -119,7 +119,7 @@ export class AccessFilter implements UpdateHandler {
             }
             const messageText = update.message?.text?.trim() || '';
             if (/^\/start(?:\s|$)/.test(messageText)) {
-                return sender.sendRawMessage({ chat_id: chatID, ...privateStartMessage('Chào bạn!') });
+                return sender.sendRawMessage({ chat_id: chatID, ...privateStartMessage('Chào anh!') });
             }
             return sender.sendPlainText(text);
         }
@@ -189,7 +189,7 @@ export class CallbackQueryHandler implements UpdateHandler {
                     ? settings.allowedUserIds.includes(String(cb.from.id))
                     : !!chat && settings.allowedGroupIds.includes(String(chat.id));
             if (settings.allowAllUsers && changesModel && !owner && !trustedChat) {
-                await answer('Bạn có thể xem danh sách. Đổi mô hình chung cần quyền quản trị của bot.');
+                await answer('Anh có thể xem danh sách. Đổi mô hình chung cần quyền quản trị của bot.');
                 return ok();
             }
 

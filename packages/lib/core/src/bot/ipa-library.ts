@@ -51,7 +51,7 @@ async function saveFile(message: Telegram.Message, context: WorkerContext): Prom
         await ENV.DATABASE.put(key, JSON.stringify(file), { metadata: { name: file.name } });
         return sender.sendPlainText(`📦 Đã thêm ${file.name} vào kho rồi. Có thêm một món trên kệ, yatta!`);
     } catch {
-        return sender.sendPlainText('Ui, mình chưa cất được file vào kho. Bạn gửi lại giúp mình nha.');
+        return sender.sendPlainText('Ui, em chưa cất được file vào kho. Anh gửi lại giúp em nha.');
     }
 }
 
@@ -76,7 +76,7 @@ async function libraryPage(page: number): Promise<{ text: string; reply_markup: 
     const files = await libraryFiles();
     if (!files.length) {
         return {
-            text: '📦 Kho IPA của mình\n\nƠ, kệ còn trống trơn! Chưa có file IPA nào hết. Chủ bot gửi hoặc chuyển tiếp tệp .ipa vào chat riêng giúp mình, ne~ 🌱',
+            text: '📦 Kho IPA của em\n\nƠ, kệ còn trống trơn! Chưa có file IPA nào hết. Chủ bot gửi hoặc chuyển tiếp tệp .ipa vào chat riêng giúp em, ne~ 🌱',
             reply_markup: { inline_keyboard: [] },
         };
     }
@@ -96,7 +96,7 @@ async function libraryPage(page: number): Promise<{ text: string; reply_markup: 
         keyboard.push(arrows);
     }
     return {
-        text: `📦 Kho IPA của mình · Trang ${current + 1}/${pages}\n\nMình xếp file sẵn cả rồi. Bạn chạm tên file là mình gửi ngay ở đây, yo~ 🌸\n\nMuốn tìm nhanh thì gõ /timipa kèm tên app hoặc phiên bản.`,
+        text: `📦 Kho IPA của em · Trang ${current + 1}/${pages}\n\nEm xếp file sẵn cả rồi. Anh chạm tên file là em gửi ngay ở đây, yo~ 🌸\n\nMuốn tìm nhanh thì gõ /timipa kèm tên app hoặc phiên bản.`,
         reply_markup: { inline_keyboard: keyboard },
     };
 }
@@ -113,7 +113,7 @@ async function searchLibrary(sender: MessageSender, text: string, thread?: numbe
     const query = text.trim();
     if (!query || query.length > 80) {
         return sender.sendPlainText(
-            'Bạn muốn mình tìm file nào nè? Thử gõ /timipa kèm tên hoặc phiên bản, như /timipa 3105 3.0, ne~ 🔎',
+            'Anh muốn em tìm file nào nè? Thử gõ /timipa kèm tên hoặc phiên bản, như /timipa 3105 3.0, ne~ 🔎',
         );
     }
     const terms = searchable(query).split(/\s+/);
@@ -125,12 +125,12 @@ async function searchLibrary(sender: MessageSender, text: string, thread?: numbe
         .slice(0, PAGE_SIZE)
         .map(file => [{ text: file.name, callback_data: `ipa:file:${file.id}` }]);
     const summary = matches.length
-        ? `A, mình tìm được ${matches.length} file rồi nè!${matches.length > PAGE_SIZE ? ` Mình để ${PAGE_SIZE} file đầu bên dưới. Thêm số phiên bản nếu bạn muốn tìm sát hơn nha.` : ''}`
-        : 'Hừm, mình lục kệ rồi mà chưa thấy. Bạn thử gõ một phần tên, hoặc mở /ipa xem cả kho, ne~';
+        ? `A, em tìm được ${matches.length} file rồi nè!${matches.length > PAGE_SIZE ? ` Em để ${PAGE_SIZE} file đầu bên dưới. Anh thêm số phiên bản để tìm sát hơn nha.` : ''}`
+        : 'Hừm, em lục kệ rồi mà chưa thấy. Anh thử gõ một phần tên, hoặc mở /ipa xem cả kho, ne~';
     return sender.sendRawMessage({
         chat_id: sender.context.chat_id,
         message_thread_id: thread,
-        text: `🔎 Kho IPA · ${query}\n\n${summary}${matches.length ? '\nChạm tên file mình gửi qua, ne~ 🌸' : ''}`,
+        text: `🔎 Kho IPA · ${query}\n\n${summary}${matches.length ? '\nAnh chạm tên file, em gửi qua, ne~ 🌸' : ''}`,
         reply_markup: { inline_keyboard: keyboard },
     });
 }
@@ -138,18 +138,18 @@ async function searchLibrary(sender: MessageSender, text: string, thread?: numbe
 async function sendLibraryFile(sender: MessageSender, id: string, thread?: number): Promise<Response> {
     const saved = await ENV.DATABASE.get(`${FILE_PREFIX}${id}`);
     if (!saved) {
-        return sender.sendPlainText('Ơ, file này đã rời kệ mất rồi. Mở /ipa để mình dẫn bạn xem kho mới nhé.');
+        return sender.sendPlainText('Ơ, file này đã rời kệ mất rồi. Anh mở /ipa để em dẫn đi xem kho mới nhé.');
     }
     const file = JSON.parse(saved) as IpaFile;
     const response = await sender.api.sendDocument({
         chat_id: sender.context.chat_id,
         message_thread_id: thread,
         document: file.fileId,
-        caption: '🎀 File của bạn đây. Mình mang tới tận chat rồi, yo~',
+        caption: '🎀 File của anh đây. Em mang tới tận chat rồi, yo~',
     });
     return response.ok
         ? response
-        : sender.sendPlainText('Ui, file chưa gửi qua được. Bạn chạm tên file lại giúp mình nha.');
+        : sender.sendPlainText('Ui, file chưa gửi qua được. Anh chạm tên file lại giúp em nha.');
 }
 
 async function handleLibraryButton(query: Telegram.CallbackQuery, context: WorkerContext): Promise<Response | null> {
@@ -179,7 +179,7 @@ async function handleLibraryButton(query: Telegram.CallbackQuery, context: Worke
             ? await api.editMessageText({ ...params, message_id: message.message_id })
             : await sender.sendRawMessage({ ...params, message_thread_id: thread });
     } catch {
-        return sender.sendPlainText('Ui, mình chưa mở được kho IPA. Bạn thử lại xíu nha.');
+        return sender.sendPlainText('Ui, em chưa mở được kho IPA. Anh thử lại xíu nha.');
     }
 }
 
@@ -210,7 +210,7 @@ export async function handleIpaLibrary(update: Telegram.Update, context: WorkerC
             }
             return await searchLibrary(sender, search[2] || '', message.message_thread_id);
         } catch {
-            return sender.sendPlainText('Kho IPA đang làm khó mình mất rồi. Bạn thử tìm lại xíu nha.');
+            return sender.sendPlainText('Kho IPA đang làm khó em mất rồi. Anh thử tìm lại xíu nha.');
         }
     }
     if (groupCommand && !privateChat && available) {
@@ -225,7 +225,7 @@ export async function handleIpaLibrary(update: Telegram.Update, context: WorkerC
             const page =
                 groupCommand[1].toLowerCase() === 'start'
                     ? {
-                          text: `${ENV.CONFIG.settings.startMessage.trim() || 'Chào cả nhóm!'}\n\nMuốn mình lấy IPA giúp thì bấm nút bên dưới nha 🌸 Gõ /help nếu bạn muốn xem mình làm được gì nữa.`,
+                          text: `${ENV.CONFIG.settings.startMessage.trim() || 'Chào cả nhóm!'}\n\nMuốn em lấy IPA giúp thì bấm nút bên dưới nha 🌸 Gõ /help để xem em làm được gì nữa.`,
                           reply_markup: IPA_LIBRARY_KEYBOARD,
                       }
                     : await libraryPage(0);
@@ -235,7 +235,7 @@ export async function handleIpaLibrary(update: Telegram.Update, context: WorkerC
                 ...page,
             });
         } catch {
-            return sender.sendPlainText('Ui, mình chưa mở được kho IPA. Bạn thử lại xíu nha.');
+            return sender.sendPlainText('Ui, em chưa mở được kho IPA. Anh thử lại xíu nha.');
         }
     }
     const fileLink = privateChat ? FILE_LINK.exec(text) : null;
@@ -247,7 +247,7 @@ export async function handleIpaLibrary(update: Telegram.Update, context: WorkerC
             }
             return await sender.sendRawMessage({ chat_id: message.chat.id, ...(await libraryPage(0)) });
         } catch {
-            return sender.sendPlainText('Ui, mình chưa mở được kho IPA. Bạn thử lại xíu nha.');
+            return sender.sendPlainText('Ui, em chưa mở được kho IPA. Anh thử lại xíu nha.');
         }
     }
     return message.document ? saveFile(message, context) : null;

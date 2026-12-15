@@ -29,7 +29,7 @@ export async function chatWithMessage(
         const agent = loadChatLLM(config);
         if (agent === null) {
             return sender.sendPlainText(
-                'Ui, mình chưa có mô hình AI để trò chuyện. Nhờ chủ bot chọn mô hình trong /models giúp mình nha 🌱',
+                'Ui, em chưa có mô hình AI để trò chuyện. Nhờ chủ bot chọn mô hình trong /models giúp em nha 🌱',
             );
         }
         void sender.api.sendChatAction({ chat_id: message.chat.id, action: 'typing' }).catch(console.error);

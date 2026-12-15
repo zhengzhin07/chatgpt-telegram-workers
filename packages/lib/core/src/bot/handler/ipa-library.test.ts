@@ -128,7 +128,7 @@ it('shows the Start button publicly and lists and sends IPA files uploaded by th
     const libraryKeys = () => [...bot.entries.keys()].filter(key => key.startsWith('ipa:library:'));
     for (const user of [ADMIN, VISITOR]) {
         await bot.send(user, { text: '/start' });
-        expect(bot.last()?.params.text).toBe('Mình là vợ zhengzhin, mình có thể giúp gì cho bạn 🥰');
+        expect(bot.last()?.params.text).toBe('Em là vợ zhengzhin, anh cần em giúp gì nè? 🥰');
         expect(bot.last()?.params.reply_markup).toMatchObject({
             inline_keyboard: [
                 [{ text: 'Lấy File IPA', callback_data: 'ipa:open' }],
@@ -158,7 +158,7 @@ it('shows the Start button publicly and lists and sends IPA files uploaded by th
         params: {
             chat_id: VISITOR,
             document: 'file-1',
-            caption: expect.stringContaining('File của bạn đây. Mình mang tới tận chat rồi, yo~'),
+            caption: expect.stringContaining('File của anh đây. Em mang tới tận chat rồi, yo~'),
         },
     });
 });
@@ -181,11 +181,11 @@ it('opens and sends an IPA in the same group topic without a private chat', asyn
         params: { chat_id: group.id, message_thread_id: 12, document: 'file-1' },
     });
     await bot.send(VISITOR, { chat: group, text: '/ipa@ipa_test_bot', message_thread_id: 12 });
-    expect(bot.last()?.params.text).toContain('Kho IPA của mình');
+    expect(bot.last()?.params.text).toContain('Kho IPA của em');
     await bot.send(VISITOR, { chat: group, text: '/ipa@another_bot' });
     expect(bot.last()?.method).toBe('getMe');
     await bot.send(VISITOR, { text: '/start ipa' });
-    expect(bot.last()?.params.text).toContain('Kho IPA của mình');
+    expect(bot.last()?.params.text).toContain('Kho IPA của em');
     expect(commandsBindScope().all_group_chats.commands).toContainEqual({
         command: 'ipa',
         description: 'Mở kho IPA ngay trong nhóm',
@@ -300,7 +300,7 @@ it('paginates files from multiple KV pages and keeps them available to a private
     }
     await bot.tap('ipa:open');
     expect(bot.last()?.params.text).toContain('Trang 1/2');
-    expect(bot.last()?.params.text).toContain('mình gửi ngay ở đây, yo~');
+    expect(bot.last()?.params.text).toContain('Anh chạm tên file là em gửi ngay ở đây, yo~');
     expect(bot.last()?.params.text).toContain('/timipa');
     const first = bot.last()?.params.reply_markup as Telegram.InlineKeyboardMarkup;
     expect(first.inline_keyboard.at(-1)).toEqual([{ text: 'Trang sau ›', callback_data: 'ipa:page:1' }]);

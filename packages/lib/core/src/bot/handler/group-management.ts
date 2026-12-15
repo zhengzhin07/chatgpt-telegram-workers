@@ -70,8 +70,8 @@ const RULES_SAMPLE =
 const groupWelcome = '🌸 Ơ, {ten} đến {nhom} rồi. Vào ngồi chơi với tụi mình… youkoso!\nGõ /noiquy trước khi tám nhé.';
 const shareDoChuaWelcome = [
     '🌸 Chào {ten}, kéo ghế vào {nhom} ngồi với tụi mình… youkoso!',
-    '📦 Muốn lấy IPA thì gọi mình bằng /ipa. Biết tên app rồi thì /timipa cho lẹ, kho hơi nhiều đồ đó!',
-    '📜 Mình để nội quy ngay tin nhắn tiếp theo. Đọc một xíu rồi mình tám tiếp nha 🫶',
+    '📦 Muốn lấy IPA thì gọi em bằng /ipa. Biết tên app rồi thì /timipa cho lẹ, kho hơi nhiều đồ đó!',
+    '📜 Em để nội quy ngay tin nhắn tiếp theo. Đọc một xíu rồi cả nhà tám tiếp nha 🫶',
 ].join('\n\n');
 const memberPermissions: Telegram.ChatPermissions = {
     can_send_messages: true,
@@ -298,7 +298,7 @@ async function runMessageAction(
             return sender.sendPlainText('Telegram chưa xóa được tin nhắn. Hãy kiểm tra quyền Xóa tin nhắn của bot.');
         }
         await logModeration(prefix, command, target.message_id, message);
-        return isOwnerGroupMessage(message) ? sender.sendPlainText('🧹 Mình dọn tin nhắn đó rồi nha~') : result;
+        return isOwnerGroupMessage(message) ? sender.sendPlainText('🧹 Em dọn tin nhắn đó rồi nha~') : result;
     }
     if (target.has_protected_content) {
         return sender.sendPlainText('Tin nhắn này có chế độ bảo vệ nội dung.');
@@ -374,7 +374,7 @@ async function moderate(
         const reason = args ? `\nLý do: ${args.slice(0, 500)}` : '';
         await logModeration(prefix, action, targetId, message);
         return sender.sendPlainText(
-            `⚠️ ${name} ơi, mình ghi cảnh cáo lần ${count} rồi nha. Lần sau để mình gọi tên bạn trong lời chào thôi nhé~${reason}`,
+            `⚠️ ${name} ơi, em ghi cảnh cáo lần ${count} rồi nha. Lần sau để em gọi tên trong lời chào thôi, ne~${reason}`,
         );
     }
     let response: Response;
@@ -395,7 +395,7 @@ async function moderate(
             return sender.sendPlainText('Chỉ có thể gắn tag cho người đang là thành viên nhóm.');
         }
         response = await api.setChatMemberTag({ ...params, tag });
-        confirmation = tag ? `🏷️ Mình gắn tag “${tag}” cho ${name} rồi, yatta!` : `🏷️ Mình gỡ tag của ${name} rồi, yo~`;
+        confirmation = tag ? `🏷️ Em gắn tag “${tag}” cho ${name} rồi, yatta!` : `🏷️ Em gỡ tag của ${name} rồi, yo~`;
     } else if (action === 'kick') {
         if (message.chat.type !== 'supergroup') {
             return sender.sendPlainText('Telegram chỉ hỗ trợ /kick theo cách này trong supergroup.');
@@ -404,16 +404,16 @@ async function moderate(
             return sender.sendPlainText('Người này hiện chưa là thành viên nhóm. Dùng /unban để gỡ cấm.');
         }
         response = await api.unbanChatMember({ ...params, only_if_banned: false });
-        confirmation = `🚪 Mình đã mời ${name} ra ngoài hóng gió nha~ Bạn ấy có thể vào lại bằng link mời.`;
+        confirmation = `🚪 Em đã mời ${name} ra ngoài hóng gió nha~ Vẫn có thể vào lại bằng link mời.`;
     } else if (action === 'ban') {
         response = await api.banChatMember(params);
-        confirmation = `🚪 Cạch! Mình đá đít ${name} ra khỏi nhóm rồi, yo~\nAdmin muốn mở cửa lại thì dùng /unban ${targetId}.`;
+        confirmation = `🚪 Cạch! Em đá đít ${name} ra khỏi nhóm rồi, yo~\nAdmin muốn mở cửa lại thì dùng /unban ${targetId}.`;
     } else if (action === 'unban') {
         if (status !== 'kicked') {
             return sender.sendPlainText('Thành viên này hiện không bị cấm.');
         }
         response = await api.unbanChatMember({ ...params, only_if_banned: true });
-        confirmation = `🔓 Cạch, mình mở cửa rồi. ${name} vào nhóm lại được, yo~`;
+        confirmation = `🔓 Cạch, em mở cửa rồi. ${name} vào nhóm lại được, yo~`;
     } else {
         if (message.chat.type !== 'supergroup') {
             return sender.sendPlainText('Telegram chỉ hỗ trợ mute thành viên trong supergroup.');
@@ -430,7 +430,7 @@ async function moderate(
             ...(mute ? { until_date: Math.floor(Date.now() / 1000) + minutes * 60 } : {}),
         });
         confirmation = mute
-            ? `🤫 Suỵt~ Mình bịt miệng ${name} ${minutes} phút. Cho cái miệng đi uống trà sữa, nhớ dặn ít đá, ne~ 🧋`
+            ? `🤫 Suỵt~ Em bịt miệng ${name} ${minutes} phút. Cho cái miệng đi uống trà sữa, nhớ dặn ít đá, ne~ 🧋`
             : `🧋 Hết giờ trà sữa rồi. ${name} nhắn lại được, yo~`;
     }
     const result = await telegramOK(response);
@@ -576,17 +576,17 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
             return sender.sendPlainText('Lệnh này dành cho quản trị viên.');
         }
         if (restrictionCommands.has(command) && role?.status !== 'creator' && !role?.can_restrict_members) {
-            return sender.sendPlainText('Bạn cần quyền hạn chế thành viên để dùng lệnh này.');
+            return sender.sendPlainText('Lệnh này cần quyền hạn chế thành viên.');
         }
         if (deleteCommands.has(command) && role?.status !== 'creator' && !role?.can_delete_messages) {
-            return sender.sendPlainText('Bạn cần quyền xóa tin nhắn để dùng lệnh này.');
+            return sender.sendPlainText('Lệnh này cần quyền xóa tin nhắn.');
         }
         if (
             tagCommands.has(command) &&
             role?.status !== 'creator' &&
             !(role?.can_manage_tags ?? role?.can_pin_messages)
         ) {
-            return sender.sendPlainText('Bạn cần quyền Quản lý tag thành viên để dùng lệnh này.');
+            return sender.sendPlainText('Lệnh này cần quyền Quản lý tag thành viên.');
         }
         switch (command) {
             case 'xoa':
@@ -710,6 +710,6 @@ export async function handleGroupManagement(update: Telegram.Update, context: Wo
                 );
         }
     } catch {
-        return command ? sender.sendPlainText('Bot chưa xử lý được lệnh này. Bạn thử lại sau nhé.') : null;
+        return command ? sender.sendPlainText('Em chưa xử lý được lệnh này. Anh thử lại sau nhé.') : null;
     }
 }

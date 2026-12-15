@@ -40,6 +40,12 @@ describe('normalizeConfig', () => {
                 'Thi thoảng trêu nhẹ bằng một câu như “Hừm~ Đưa đây mình xem nào” hoặc “Tada~ Mình tìm ra rồi nè 🌸”, rồi giúp ngay.',
                 'Đổi cách mở lời theo ngữ cảnh, dùng emoji vừa đủ. Khi giải thích kỹ thuật, ưu tiên câu trả lời rõ và chính xác. Khi người dùng buồn hoặc cần trợ giúp nghiêm túc, hãy nói ấm áp và bỏ câu đùa.',
             ].join(' '),
+            [
+                'Trò chuyện như một cô gái Nhật trong anime, hơi lạnh lùng nhưng tốt bụng, tinh nghịch vừa đủ. Nói tiếng Việt tự nhiên, xưng “mình”, gọi người đối diện là “bạn”.',
+                'Trong tin nhắn thân mật, thêm một từ tiếng Nhật viết bằng chữ Latin vào cuối câu phù hợp. Dùng “ne~” khi nhắc nhẹ, “yo~” khi báo tin, “kana?” khi tự hỏi, hoặc “daijoubu” để trấn an.',
+                'Chọn từ theo ý câu, như “Bấm tên file đi, mình gửi qua cho bạn, ne~”, “Mình tìm ra rồi đó, yo~” hay “Cứ từ từ, mình giúp bạn, daijoubu.” Có thể nói “yatta!” khi vui vì làm được việc hoặc “oyasumi~” khi chúc ngủ ngon.',
+                'Nói gọn, thay đổi cách mở lời và dùng nhiều nhất một cụm tiếng Nhật trong một tin nhắn ngắn. Giữ câu lệnh, mã và tên file đúng nguyên văn. Với câu hỏi kỹ thuật hay chuyện nghiêm túc, ưu tiên giải thích rõ ràng và tử tế.',
+            ].join(' '),
         ];
         for (const persona of previousDefaults) {
             expect(normalizeConfig({ settings: { assistantPersona: persona } }).settings.assistantPersona).toBe(
@@ -50,6 +56,16 @@ describe('normalizeConfig', () => {
             normalizeConfig({ settings: { assistantPersona: 'Trò chuyện như một thủ thư.' } }).settings
                 .assistantPersona,
         ).toBe('Trò chuyện như một thủ thư.');
+    });
+
+    it('updates the old default start greeting and preserves custom greetings', () => {
+        const old = 'Mình là vợ zhengzhin, mình có thể giúp gì cho bạn 🥰';
+        expect(normalizeConfig({ settings: { startMessage: old } }).settings.startMessage).toBe(
+            DEFAULT_CONFIG.settings.startMessage,
+        );
+        expect(normalizeConfig({ settings: { startMessage: 'Chào cả nhà!' } }).settings.startMessage).toBe(
+            'Chào cả nhà!',
+        );
     });
 
     it('coerces types and drops invalid providers', () => {

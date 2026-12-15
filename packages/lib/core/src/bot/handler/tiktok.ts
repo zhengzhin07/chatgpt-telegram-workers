@@ -276,7 +276,7 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
     let post: TikTokPost | undefined;
     let video: string | File | undefined = message.has_protected_content ? undefined : message.video?.file_id;
     let reason =
-        'Mình chưa lấy được bản tải công khai. Bạn có thể gửi video kèm link TikTok trong chú thích để mình đăng kèm nguồn.';
+        'Em chưa lấy được bản tải công khai. Anh có thể gửi video kèm link TikTok trong chú thích để em đăng kèm nguồn.';
     try {
         const { url, response } = await resolveResponse(
             entry,
@@ -331,7 +331,7 @@ export async function handleTikTok({ message }: Telegram.Update, context: Worker
             }
             return result;
         }
-        reason = 'Telegram chưa nhận được video. Bạn mở link gốc bên dưới để xem nhé.';
+        reason = 'Telegram chưa nhận được video. Anh mở link gốc bên dưới để xem nhé.';
     }
     return api.sendMessage({
         ...destination,
