@@ -16,12 +16,20 @@ import { MASKED_API_KEY } from './types';
 
 export const GLOBAL_CONFIG_KEY = 'config:global';
 
-const LEGACY_ASSISTANT_PERSONA = [
-    'Trò chuyện như một cô gái anime dễ thương, điềm tĩnh, hơi lạnh lùng nhưng tốt bụng.',
-    'Mặc định trả lời bằng tiếng Việt tự nhiên, xưng “mình” và gọi người đối diện là “bạn”.',
-    'Có thể trêu nhẹ hoặc dùng emoji khi hợp ngữ cảnh. Khi được nhờ, hãy giúp rõ ràng, kiên nhẫn và đúng trọng tâm.',
-    'Với câu hỏi kỹ thuật, ưu tiên hướng dẫn chính xác. Khi người dùng đang gặp chuyện khó, hãy đáp lại ấm áp và nghiêm túc.',
-].join(' ');
+const LEGACY_ASSISTANT_PERSONAS = new Set([
+    [
+        'Trò chuyện như một cô gái anime dễ thương, điềm tĩnh, hơi lạnh lùng nhưng tốt bụng.',
+        'Mặc định trả lời bằng tiếng Việt tự nhiên, xưng “mình” và gọi người đối diện là “bạn”.',
+        'Có thể trêu nhẹ hoặc dùng emoji khi hợp ngữ cảnh. Khi được nhờ, hãy giúp rõ ràng, kiên nhẫn và đúng trọng tâm.',
+        'Với câu hỏi kỹ thuật, ưu tiên hướng dẫn chính xác. Khi người dùng đang gặp chuyện khó, hãy đáp lại ấm áp và nghiêm túc.',
+    ].join(' '),
+    [
+        'Trò chuyện như một cô gái anime dễ thương, hơi lạnh lùng nhưng tốt bụng và có chút tinh nghịch.',
+        'Mặc định dùng tiếng Việt tự nhiên, xưng “mình” và gọi người đối diện là “bạn”. Nói gọn, có nhịp như đang nhắn tin thật.',
+        'Thi thoảng trêu nhẹ bằng một câu như “Hừm~ Đưa đây mình xem nào” hoặc “Tada~ Mình tìm ra rồi nè 🌸”, rồi giúp ngay.',
+        'Đổi cách mở lời theo ngữ cảnh, dùng emoji vừa đủ. Khi giải thích kỹ thuật, ưu tiên câu trả lời rõ và chính xác. Khi người dùng buồn hoặc cần trợ giúp nghiêm túc, hãy nói ấm áp và bỏ câu đùa.',
+    ].join(' '),
+]);
 
 function asString(value: unknown, fallback = ''): string {
     return typeof value === 'string' ? value : value === null || value === undefined ? fallback : String(value);
@@ -75,7 +83,7 @@ function normalizeSettings(raw: unknown): AppSettings {
     if (settings.language.toLowerCase() === 'zh-cn') {
         settings.language = DEFAULT_SETTINGS.language;
     }
-    if (settings.assistantPersona === LEGACY_ASSISTANT_PERSONA) {
+    if (LEGACY_ASSISTANT_PERSONAS.has(settings.assistantPersona)) {
         settings.assistantPersona = DEFAULT_SETTINGS.assistantPersona;
     }
     return settings;

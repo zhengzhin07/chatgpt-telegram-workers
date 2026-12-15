@@ -43,15 +43,13 @@ async function saveFile(message: Telegram.Message, context: WorkerContext): Prom
     }
     const sender = context.senderForMessage(message);
     if (!message.from || message.from.is_bot || String(message.from.id) !== ENV.ADMIN_ID) {
-        return sender.sendPlainText(
-            'Tài khoản quản trị mới thêm file vào kho được nha. Nếu bạn muốn lấy file, gõ /ipa nè 🌸',
-        );
+        return sender.sendPlainText('Tài khoản quản trị mới thêm file vào kho được. Muốn lấy file thì gõ /ipa, ne~ 🌸');
     }
     const file: IpaFile = { name: Array.from(document.file_name).slice(0, 180).join(''), fileId: document.file_id };
     try {
         const key = `${FILE_PREFIX}${await fileKey(document.file_unique_id)}`;
         await ENV.DATABASE.put(key, JSON.stringify(file), { metadata: { name: file.name } });
-        return sender.sendPlainText(`📦 Đã thêm ${file.name} vào kho rồi nhé. Thêm một món lên kệ, hì~`);
+        return sender.sendPlainText(`📦 Đã thêm ${file.name} vào kho rồi. Có thêm một món trên kệ, yatta!`);
     } catch {
         return sender.sendPlainText('Ui, mình chưa cất được file vào kho. Bạn gửi lại giúp mình nha.');
     }
@@ -78,7 +76,7 @@ async function libraryPage(page: number): Promise<{ text: string; reply_markup: 
     const files = await libraryFiles();
     if (!files.length) {
         return {
-            text: '📦 Kho IPA của mình\n\nƠ, kệ còn trống trơn! Chưa có file IPA nào hết. Chủ bot gửi hoặc chuyển tiếp tệp .ipa vào chat riêng để mình xếp lên kệ nha 🌱',
+            text: '📦 Kho IPA của mình\n\nƠ, kệ còn trống trơn! Chưa có file IPA nào hết. Chủ bot gửi hoặc chuyển tiếp tệp .ipa vào chat riêng giúp mình, ne~ 🌱',
             reply_markup: { inline_keyboard: [] },
         };
     }
@@ -98,7 +96,7 @@ async function libraryPage(page: number): Promise<{ text: string; reply_markup: 
         keyboard.push(arrows);
     }
     return {
-        text: `📦 Kho IPA của mình · Trang ${current + 1}/${pages}\n\nTada~ Mình xếp file sẵn rồi đó! Chạm vào tên file bên dưới, mình gửi ngay ở đây nha 🌸\n\nBiết tên app rồi thì gõ /timipa kèm tên hoặc phiên bản cho đỡ lật từng trang nhé.`,
+        text: `📦 Kho IPA của mình · Trang ${current + 1}/${pages}\n\nMình xếp file sẵn cả rồi. Bạn chạm tên file là mình gửi ngay ở đây, yo~ 🌸\n\nMuốn tìm nhanh thì gõ /timipa kèm tên app hoặc phiên bản.`,
         reply_markup: { inline_keyboard: keyboard },
     };
 }
@@ -115,7 +113,7 @@ async function searchLibrary(sender: MessageSender, text: string, thread?: numbe
     const query = text.trim();
     if (!query || query.length > 80) {
         return sender.sendPlainText(
-            'Bạn muốn mình tìm file nào nè? Gõ /timipa kèm tên hoặc phiên bản, như /timipa 3105 3.0 nha 🔎',
+            'Bạn muốn mình tìm file nào nè? Thử gõ /timipa kèm tên hoặc phiên bản, như /timipa 3105 3.0, ne~ 🔎',
         );
     }
     const terms = searchable(query).split(/\s+/);
@@ -128,11 +126,11 @@ async function searchLibrary(sender: MessageSender, text: string, thread?: numbe
         .map(file => [{ text: file.name, callback_data: `ipa:file:${file.id}` }]);
     const summary = matches.length
         ? `A, mình tìm được ${matches.length} file rồi nè!${matches.length > PAGE_SIZE ? ` Mình để ${PAGE_SIZE} file đầu bên dưới. Thêm số phiên bản nếu bạn muốn tìm sát hơn nha.` : ''}`
-        : 'Hừm~ Mình lục kệ rồi mà chưa thấy. Bạn thử gõ một phần tên, hoặc mở /ipa xem cả kho nha.';
+        : 'Hừm, mình lục kệ rồi mà chưa thấy. Bạn thử gõ một phần tên, hoặc mở /ipa xem cả kho, ne~';
     return sender.sendRawMessage({
         chat_id: sender.context.chat_id,
         message_thread_id: thread,
-        text: `🔎 Kho IPA · ${query}\n\n${summary}${matches.length ? '\nChạm tên file, mình gửi ngay nhé 🌸' : ''}`,
+        text: `🔎 Kho IPA · ${query}\n\n${summary}${matches.length ? '\nChạm tên file mình gửi qua, ne~ 🌸' : ''}`,
         reply_markup: { inline_keyboard: keyboard },
     });
 }
@@ -147,7 +145,7 @@ async function sendLibraryFile(sender: MessageSender, id: string, thread?: numbe
         chat_id: sender.context.chat_id,
         message_thread_id: thread,
         document: file.fileId,
-        caption: '🎀 File của bạn đây~ Mình gửi tới tận chat rồi nè!',
+        caption: '🎀 File của bạn đây. Mình mang tới tận chat rồi, yo~',
     });
     return response.ok
         ? response

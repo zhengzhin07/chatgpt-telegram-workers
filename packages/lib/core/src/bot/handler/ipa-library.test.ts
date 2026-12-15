@@ -158,7 +158,7 @@ it('shows the Start button publicly and lists and sends IPA files uploaded by th
         params: {
             chat_id: VISITOR,
             document: 'file-1',
-            caption: expect.stringContaining('File của bạn đây~'),
+            caption: expect.stringContaining('File của bạn đây. Mình mang tới tận chat rồi, yo~'),
         },
     });
 });
@@ -300,7 +300,7 @@ it('paginates files from multiple KV pages and keeps them available to a private
     }
     await bot.tap('ipa:open');
     expect(bot.last()?.params.text).toContain('Trang 1/2');
-    expect(bot.last()?.params.text).toContain('Tada~');
+    expect(bot.last()?.params.text).toContain('mình gửi ngay ở đây, yo~');
     expect(bot.last()?.params.text).toContain('/timipa');
     const first = bot.last()?.params.reply_markup as Telegram.InlineKeyboardMarkup;
     expect(first.inline_keyboard.at(-1)).toEqual([{ text: 'Trang sau ›', callback_data: 'ipa:page:1' }]);

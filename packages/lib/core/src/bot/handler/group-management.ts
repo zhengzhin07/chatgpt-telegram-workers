@@ -67,10 +67,9 @@ export const GROUP_MANAGEMENT_HELP = [
 const RULES_SAMPLE =
     '📌 Nội quy tham khảo\n\n1. Tôn trọng thành viên.\n2. Ghi rõ tên, phiên bản và nguồn khi chia sẻ file.\n3. Tránh spam và quảng cáo khi chưa được phép.';
 
-const groupWelcome =
-    '🌸 Ơ, có bạn mới nè! Chào {ten}, mừng bạn đến với {nhom}~\nCứ vào ngồi chơi với tụi mình nha. Gõ /noiquy trước khi tám nhé!';
+const groupWelcome = '🌸 Ơ, {ten} đến {nhom} rồi. Vào ngồi chơi với tụi mình… youkoso!\nGõ /noiquy trước khi tám nhé.';
 const shareDoChuaWelcome = [
-    '🌸 Ơ, có bạn mới nè! Chào {ten}, kéo ghế vào {nhom} ngồi với tụi mình nha~',
+    '🌸 Chào {ten}, kéo ghế vào {nhom} ngồi với tụi mình… youkoso!',
     '📦 Muốn lấy IPA thì gọi mình bằng /ipa. Biết tên app rồi thì /timipa cho lẹ, kho hơi nhiều đồ đó!',
     '📜 Mình để nội quy ngay tin nhắn tiếp theo. Đọc một xíu rồi mình tám tiếp nha 🫶',
 ].join('\n\n');
@@ -396,9 +395,7 @@ async function moderate(
             return sender.sendPlainText('Chỉ có thể gắn tag cho người đang là thành viên nhóm.');
         }
         response = await api.setChatMemberTag({ ...params, tag });
-        confirmation = tag
-            ? `🏷️ Tada~ Mình gắn tag “${tag}” cho ${name} rồi nè!`
-            : `🏷️ Mình gỡ tag của ${name} rồi nhé.`;
+        confirmation = tag ? `🏷️ Mình gắn tag “${tag}” cho ${name} rồi, yatta!` : `🏷️ Mình gỡ tag của ${name} rồi, yo~`;
     } else if (action === 'kick') {
         if (message.chat.type !== 'supergroup') {
             return sender.sendPlainText('Telegram chỉ hỗ trợ /kick theo cách này trong supergroup.');
@@ -410,13 +407,13 @@ async function moderate(
         confirmation = `🚪 Mình đã mời ${name} ra ngoài hóng gió nha~ Bạn ấy có thể vào lại bằng link mời.`;
     } else if (action === 'ban') {
         response = await api.banChatMember(params);
-        confirmation = `🚪 Cạch! Mình đá đít ${name} ra khỏi nhóm rồi nha~\nAdmin muốn mở cửa lại thì dùng /unban ${targetId}.`;
+        confirmation = `🚪 Cạch! Mình đá đít ${name} ra khỏi nhóm rồi, yo~\nAdmin muốn mở cửa lại thì dùng /unban ${targetId}.`;
     } else if (action === 'unban') {
         if (status !== 'kicked') {
             return sender.sendPlainText('Thành viên này hiện không bị cấm.');
         }
         response = await api.unbanChatMember({ ...params, only_if_banned: true });
-        confirmation = `🔓 Cạch, mở cửa rồi nè~ Mình đã gỡ ban cho ${name}. Bạn ấy có thể vào nhóm lại nha.`;
+        confirmation = `🔓 Cạch, mình mở cửa rồi. ${name} vào nhóm lại được, yo~`;
     } else {
         if (message.chat.type !== 'supergroup') {
             return sender.sendPlainText('Telegram chỉ hỗ trợ mute thành viên trong supergroup.');
@@ -433,8 +430,8 @@ async function moderate(
             ...(mute ? { until_date: Math.floor(Date.now() / 1000) + minutes * 60 } : {}),
         });
         confirmation = mute
-            ? `🤫 Suỵt~ Mình bịt miệng ${name} ${minutes} phút nha. Cho cái miệng đi uống trà sữa, nhớ dặn ít đá đó 🧋`
-            : `🎙️ Mic đi uống trà về rồi nè~ ${name} nhắn lại được rồi nhé.`;
+            ? `🤫 Suỵt~ Mình bịt miệng ${name} ${minutes} phút. Cho cái miệng đi uống trà sữa, nhớ dặn ít đá, ne~ 🧋`
+            : `🧋 Hết giờ trà sữa rồi. ${name} nhắn lại được, yo~`;
     }
     const result = await telegramOK(response);
     if (result) {

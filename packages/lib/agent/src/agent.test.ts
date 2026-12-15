@@ -60,7 +60,8 @@ describe('buildChatAgents', () => {
                 });
                 expect(messages[0].content).toContain('hơi lạnh lùng nhưng tốt bụng');
                 expect(messages[0].content).toContain('tiếng Việt tự nhiên');
-                expect(messages[0].content).toContain('Đưa đây mình xem nào');
+                expect(messages[0].content).toContain('“ne~” khi nhắc nhẹ');
+                expect(messages[0].content).toContain('“daijoubu” để trấn an');
             }
         } finally {
             ENV.AI_BINDING = previous;

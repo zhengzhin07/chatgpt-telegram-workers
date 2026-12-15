@@ -177,6 +177,7 @@ it('greets new members and then posts the supplied Share đồ chùa rules in th
         { chat_id: chat.id, message_thread_id: 9, text: SHARE_DO_CHUA_RULES },
     ]);
     expect(sent[0].text).toContain('/ipa');
+    expect(sent[0].text).toContain('youkoso!');
     expect(sent[0].text).toContain('tin nhắn tiếp theo');
     await bot.send('/noiquy', MEMBER, { chat });
     expect(bot.reply()).toBe(SHARE_DO_CHUA_RULES);
@@ -202,7 +203,7 @@ it('bans by a known Vietnamese name immediately and can unban by username withou
         chat_id: GROUP,
         user_id: MEMBER,
     });
-    expect(bot.reply()).toContain('Cạch! Mình đá đít Tuấn Nguyễn ra khỏi nhóm rồi nha~');
+    expect(bot.reply()).toContain('Cạch! Mình đá đít Tuấn Nguyễn ra khỏi nhóm rồi, yo~');
     expect(bot.reply()).toContain(`/unban ${MEMBER}`);
     await bot.send('/unban @tuan_n', ADMIN);
     expect(bot.calls.find(call => call.method === 'unbanChatMember')?.payload).toEqual({
@@ -268,7 +269,7 @@ it('counts warnings and limits mute and ban to group admins with restriction rig
     expect(bot.reply()).toContain('cảnh cáo lần 2');
     await bot.send('/mute 5', ADMIN, { reply_to_message });
     expect(bot.reply()).toBe(
-        '🤫 Suỵt~ Mình bịt miệng Minh 5 phút nha. Cho cái miệng đi uống trà sữa, nhớ dặn ít đá đó 🧋',
+        '🤫 Suỵt~ Mình bịt miệng Minh 5 phút. Cho cái miệng đi uống trà sữa, nhớ dặn ít đá, ne~ 🧋',
     );
     await bot.send('/unmute', ADMIN, { reply_to_message });
     expect(
