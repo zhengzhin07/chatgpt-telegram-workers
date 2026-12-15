@@ -99,6 +99,7 @@ async function resolveResponse(
     allowed: (url: URL) => URL | null,
     headers: Record<string, string>,
     signal: AbortSignal,
+    trace?: (stage: string, outcome: unknown) => void,
 ): Promise<{ url: URL; response: Response }> {
     let url = allowed(entry);
     for (let step = 0; url && step < 5; step++) {
@@ -111,7 +112,22 @@ async function resolveResponse(
         if (!REDIRECTS.has(response.status) || !location) {
             throw new SourceUnavailable(response.status);
         }
-        url = allowed(new URL(location, url));
+        const next = new URL(location, url);
+        const verified = allowed(next);
+        trace?.('redirect', {
+            status: response.status,
+            from: url.hostname,
+            to: next.hostname,
+            path: next.pathname
+                .split('/')
+                .slice(1, 5)
+                .join('/')
+                .replace(/[\w-]{30,}/g, '[id]'),
+            port: next.port,
+            scheme: next.protocol,
+            allowed: !!verified,
+        });
+        url = verified;
     }
     throw new SourceUnavailable();
 }
@@ -217,12 +233,14 @@ async function download(
     pageUrl: URL | undefined,
     signal: AbortSignal,
     allowMedia = isVideoCdn,
+    trace?: (stage: string, outcome: unknown) => void,
 ): Promise<File> {
     const { response } = await resolveResponse(
         source,
         url => (allowMedia(url) ? url : null),
         { ...(pageUrl ? { Referer: pageUrl.href } : {}), Accept: 'video/mp4, application/octet-stream' },
         AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+        trace,
     );
     const type = response.headers.get('Content-Type')?.split(';', 1)[0].toLowerCase();
     const range = /^bytes 0-(\d+)\/(\d+)$/.exec(response.headers.get('Content-Range') ?? '');
@@ -433,6 +451,7 @@ async function downloadPublicVideo(
                 pageUrl,
                 signal,
                 url => isTikTokRenditionEndpoint(url) || isVideoCdn(url),
+                trace,
             );
             trace?.('rendition', file.size);
             return file;
