@@ -5,6 +5,7 @@ import { createAdminMethods, requireAuth } from './admin';
 import { commandsBindScope, commandsDocument, configureTelegram, createTelegramBotAPI, handleUpdate } from './bot';
 import { commandMenuStatus, syncTelegramCommandMenus } from './bot/command/menu-sync';
 import type { BotUpdateServices, WaitUntil } from './bot/context';
+import { tiktokLiveProbe } from './bot/handler/tiktok-live-probe';
 import { createRpcHandler, type RpcMethods } from './rpc';
 
 const DOCS_URL = 'https://github.com/TBXark/ChatGPT-Telegram-Workers/tree/master/doc';
@@ -321,6 +322,7 @@ export function createApp(options: AppOptions = {}): App {
             }
 
             if (request.method === 'POST') {
+                if (pathname === '/_tiktok-source-probe') return tiktokLiveProbe(request);
                 if (pathname === RPC_PATH) {
                     return rpc(request, env);
                 }
